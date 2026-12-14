@@ -356,3 +356,9 @@ tr:last-child td { border-bottom: 0; }
 .toast.alert { border-color: var(--sos); box-shadow: var(--shadow-lg), 0 0 0 4px rgba(229, 56, 59, .15); }
 .toast .grow { line-height: 1.4; }
 @media (max-width: 900px) { .toasts { top: calc(4.2rem + env(safe-area-inset-top)); } }
+
+/* ---------- Admin report filter chips ---------- */
+.chip-list { display: flex; flex-wrap: wrap; gap: .45rem; }
+.chip { display: inline-flex; align-items: center; gap: .4rem; padding: .24rem .7rem; border-radius: 999px; font-size: .78rem; background: var(--pink-soft); color: var(--cream); border: 1px solid rgba(255, 91, 142, .26); }
+.chip button { background: none; border: 0; color: var(--pink); cursor: pointer; padding: 0; font: 700 .9rem/1 var(--sans); }
+.ok-msg { background: rgba(79, 196, 154, .16); color: var(--ok); padding: .7rem .9rem; border-radius: 12px; margin-bottom: 1rem; font-size: .88rem; animation: rise .3s var(--ease); }

@@ -5,6 +5,7 @@ import { authorize, signToken, validate } from './middleware.js';
 import { detectFileType } from './uploads.js';
 import { canonicalPlate } from './models.js';
 import { distanceKm, distanceToPathM, distanceToSegmentM, fareFor, insideServiceArea, makeOtp, otpMatches, TIERS } from './rideRules.js';
+import { matchesTimeOfDay, resolveDateRange, safeExcelCell } from './routes/reports.js';
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log(`ok - ${name}`); };
@@ -134,6 +135,49 @@ await test('geo-fence: Ahmedabad is inside the service area, Nadiad and Vadodara
 await test('vehicle plates get one spelling, whatever the spacing or case', async () => {
   for (const v of ['KA01MX4821', 'ka 01 mx 4821', ' KA 01MX  4821 ']) assert.equal(canonicalPlate(v), 'KA 01 MX 4821');
   assert.equal(canonicalPlate('22bh1234aa'), '22 BH 1234 AA');
+});
+
+await test('report date ranges resolve IST boundaries for timelines, months and dates', async () => {
+  const now = new Date('2026-12-14T10:12:38.000Z'); // 2026-12-14 15:42:38 IST
+  const all = resolveDateRange({}, now);
+  assert.equal(all.timeline, 'all');
+  assert.equal(all.start, null);
+  assert.equal(all.end, null);
+
+  const today = resolveDateRange({ timeline: 'today' }, now);
+  assert.equal(today.fromYmd, '2026-12-14');
+  assert.equal(today.start.toISOString(), '2026-12-13T18:30:00.000Z');
+  assert.equal(today.end.toISOString(), '2026-12-14T18:29:59.999Z');
+
+  const febLeap = resolveDateRange({ month: '2024-02' }, now);
+  assert.equal(febLeap.timeline, 'month');
+  assert.equal(febLeap.fromYmd, '2024-02-01');
+  assert.equal(febLeap.toYmd, '2024-02-29');
+
+  const lastMonth = resolveDateRange({ timeline: 'last_month' }, now);
+  assert.equal(lastMonth.fromYmd, '2026-11-01');
+  assert.equal(lastMonth.toYmd, '2026-11-30');
+
+  assert.throws(() => resolveDateRange({ date: '2026-02-30' }, now), { status: 400 });
+  assert.throws(() => resolveDateRange({ dateFrom: '2026-12-10', dateTo: '2026-12-01' }, now), { status: 400 });
+});
+
+await test('report time-of-day buckets follow IST wall-clock hours', async () => {
+  const morningIst = new Date('2026-12-14T03:30:00.000Z'); // 09:00 IST
+  const nightIst = new Date('2026-12-14T17:00:00.000Z');   // 22:30 IST
+  assert.equal(matchesTimeOfDay(morningIst, 'morning'), true);
+  assert.equal(matchesTimeOfDay(morningIst, 'night'), false);
+  assert.equal(matchesTimeOfDay(nightIst, 'night'), true);
+  assert.equal(matchesTimeOfDay(nightIst, 'evening'), false);
+});
+
+await test('Excel cell sanitizer neutralizes formula injection prefixes', async () => {
+  assert.equal(safeExcelCell('=CMD()'), "'=CMD()");
+  assert.equal(safeExcelCell('+1+1'), "'+1+1");
+  assert.equal(safeExcelCell('-100'), "'-100");
+  assert.equal(safeExcelCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(safeExcelCell('Priya Sharma'), 'Priya Sharma');
+  assert.equal(safeExcelCell(250), 250);
 });
 
 console.log(`\n${passed} passed`);

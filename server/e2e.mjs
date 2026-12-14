@@ -5,6 +5,7 @@
 //   docker compose -f docker-compose.qa.yml run --rm server node e2e.mjs [section …]   (API sections 1, 2, 3, 5; 4 is the browser pass)
 // Env: E2E_API (default http://server:5000), MAILPIT (default http://mailpit:8025).
 import WebSocket from 'ws';
+import ExcelJS from 'exceljs';
 
 const API = process.env.E2E_API || 'http://server:5000';
 const MAILPIT = process.env.MAILPIT || 'http://mailpit:8025';
@@ -185,7 +186,7 @@ async function section1() {
     ['POST', '/wallet', [P]], ['GET', '/notifications', [P]], ['PUT', '/notifications/read', [P]],
     ['GET', '/admin/drivers', [A]], ['PUT', `/admin/drivers/${id}`, [A]], ['GET', '/admin/users', [A]], ['PUT', `/admin/users/${id}`, [A]],
     ['GET', '/admin/rides', [A]], ['GET', '/admin/complaints', [A]], ['PUT', `/admin/complaints/${id}`, [A]], ['GET', '/admin/sos', [A]],
-    ['GET', '/admin/reports', [A]], ['GET', '/admin/anything', [A]],
+    ['GET', '/admin/reports', [A]], ['GET', '/admin/reports/data', [A]], ['GET', '/admin/reports/export', [A]], ['GET', '/admin/anything', [A]],
     ['POST', '/driver/documents', [D]], ['PUT', '/driver/availability', [D]], ['GET', '/driver/earnings', [D]], ['GET', '/driver/ratings', [D]],
     ['GET', '/files/0123456789abcdef0123456789abcdef.png', [A, D]],
     ['POST', '/rides/estimate', [P]], ['POST', '/rides', [P]], ['GET', '/rides/active', [P, D]], ['GET', '/rides', [P, D]],
@@ -358,6 +359,23 @@ async function section2() {
   const rep = (await api('GET', '/admin/reports', { token: await admin() })).body;
   check('reports count the completed ride and its fare', rep.completed === repBefore.completed + 1 && rep.grossFares === repBefore.grossFares + ride.fare
     && rep.monthly.at(-1).n === repBefore.monthly.at(-1).n + 1, { before: repBefore, after: rep });
+
+  // Custom filtered report + Excel (.xlsx) export
+  const repData = await api('GET', `/admin/reports/data?timeline=today&driverId=${winner.id}&passengerId=${p.id}&status=completed`, { token: await admin() });
+  check('filtered report data returns exact ride and summary', repData.status === 200 && repData.body.summary?.completed === 1 && repData.body.rides?.length === 1 && repData.body.rides[0]._id === ride._id, repData.body?.summary);
+  const badRep = await api('GET', '/admin/reports/data?date=2026-02-30', { token: await admin() });
+  is('invalid report date → 400', badRep, 400);
+  const xlsxRes = await fetch(`${API}/admin/reports/export?type=all&timeline=today&driverId=${winner.id}&passengerId=${p.id}`, {
+    headers: { Authorization: `Bearer ${await admin()}` },
+  });
+  const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(xlsxBuf);
+  const sheetNames = wb.worksheets.map((w) => w.name);
+  check('Excel export returns valid .xlsx with all sheets', xlsxRes.status === 200
+    && xlsxRes.headers.get('content-type')?.includes('spreadsheetml')
+    && sheetNames.includes('Report Summary') && sheetNames.includes('Rides') && sheetNames.includes('Drivers') && sheetNames.includes('Passengers')
+    && wb.getWorksheet('Rides').rowCount >= 2, { status: xlsxRes.status, sheetNames });
 
   // Money
   const wallet = (await api('GET', '/wallet', { token: p.token })).body;

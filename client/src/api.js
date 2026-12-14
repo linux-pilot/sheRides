@@ -192,3 +192,34 @@ export async function openFile(name) {
     alert(err.message);
   }
 }
+
+// Download an authenticated file (e.g. Excel report export) with its server-supplied filename.
+export async function downloadFile(path, fallbackName = 'report.xlsx') {
+  const session = getSession();
+  let res;
+  try {
+    res = await fetch(API + path, { headers: session?.token ? { Authorization: `Bearer ${session.token}` } : {} });
+  } catch {
+    throw new Error('Cannot reach the SheRides server. Is it running?');
+  }
+  if (res.status === 401 && session) {
+    signOut();
+    if (inAppArea()) location.assign('/signin');
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Download failed (${res.status})`);
+  }
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return filename;
+}

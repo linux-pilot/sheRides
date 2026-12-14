@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Bars, Card, Empty, fmtDate, Icon, inr, PageHead, Stat } from '../components/ui.jsx';
 import { liveCar, MapView } from '../components/MapView.jsx';
-import { localEmit, openFile, request, useApi, useLive } from '../api.js';
-import { COMPLAINT_STATUS, REVIEW_FILTERS, STATE_LABEL, TIER_NAME } from '../constants.js';
+import { downloadFile, localEmit, openFile, request, useApi, useLive } from '../api.js';
+import { COMPLAINT_STATUS, REVIEW_FILTERS, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
 
 const sosTint = { background: 'rgba(229,56,59,.2)', color: 'var(--sos)' };
 const LIVE = ['ride:update', 'deviation:alert'];
@@ -331,25 +331,638 @@ function Zones() {
   );
 }
 
+const DEFAULT_REPORT_FILTERS = {
+  type: 'all',
+  timeline: 'all',
+  date: '',
+  month: '',
+  year: '',
+  dateFrom: '',
+  dateTo: '',
+  timeOfDay: 'all',
+  driverId: 'all',
+  passengerId: 'all',
+  driverStatus: 'all',
+  passengerStatus: 'all',
+  status: 'all',
+  tier: 'all',
+  safety: 'all',
+  cancelBy: 'all',
+  paymentMethod: 'all',
+  minFare: '',
+  maxFare: '',
+  minKm: '',
+  maxKm: '',
+  groupBy: 'month',
+  sort: 'newest',
+  search: '',
+};
+
+const REPORT_TYPES = [
+  ['all', 'Full report (all sheets)'],
+  ['rides', 'Rides & revenue'],
+  ['drivers', 'Drivers performance'],
+  ['passengers', 'Passengers activity'],
+  ['safety', 'Safety (SOS & complaints)'],
+  ['payments', 'Payments & wallet'],
+];
+
+const TIMELINE_OPTIONS = [
+  ['all', 'All time'],
+  ['today', 'Today'],
+  ['yesterday', 'Yesterday'],
+  ['7d', 'Last 7 days'],
+  ['30d', 'Last 30 days'],
+  ['this_month', 'This month'],
+  ['last_month', 'Last month'],
+  ['3m', 'Last 3 months'],
+  ['6m', 'Last 6 months'],
+  ['this_year', 'This year'],
+  ['date', 'Specific date'],
+  ['month', 'Specific month'],
+  ['year', 'Specific year'],
+  ['custom', 'Custom date range'],
+];
+
+const QUICK_TIMELINES = [
+  ['all', 'All time'],
+  ['today', 'Today'],
+  ['7d', '7 days'],
+  ['30d', '30 days'],
+  ['this_month', 'This month'],
+  ['last_month', 'Last month'],
+];
+
+const buildReportQuery = (f) => {
+  const ready =
+    (f.timeline === 'date' && !f.date) ||
+    (f.timeline === 'month' && !f.month) ||
+    (f.timeline === 'year' && String(f.year).length !== 4) ||
+    (f.timeline === 'custom' && !f.dateFrom && !f.dateTo)
+      ? 'all'
+      : f.timeline;
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...f, timeline: ready })) {
+    if (v === '' || v == null) continue;
+    if (v === 'all' && k !== 'timeline' && k !== 'type') continue;
+    if (k === 'date' && ready !== 'date') continue;
+    if (k === 'month' && ready !== 'month') continue;
+    if (k === 'year' && ready !== 'year') continue;
+    if ((k === 'dateFrom' || k === 'dateTo') && ready !== 'custom') continue;
+    p.set(k, String(v));
+  }
+  return p.toString();
+};
+
+const PAGE_SIZE = 25;
+
 function Reports() {
-  const { data: r, loading, error } = useApi('/admin/reports', { on: ['ride:update'] });
-  if (!r) return <><PageHead title="Reports" /><Card><Empty loading={loading} error={error} /></Card></>;
+  const [filters, setFilters] = useState(DEFAULT_REPORT_FILTERS);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [sheet, setSheet] = useState('rides');
+  const [page, setPage] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState({ error: '', ok: '' });
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(filters.search), 250);
+    return () => clearTimeout(t);
+  }, [filters.search]);
+
+  const effective = { ...filters, search: debouncedSearch };
+  const qs = buildReportQuery(effective);
+  const { data: r, loading, error, reload } = useApi(`/admin/reports/data?${qs}`, { on: ['ride:update', 'sos:alert'] });
+
+  const set = (patch) => {
+    setPage(0);
+    setFilters((f) => {
+      const next = { ...f, ...patch };
+      if ('timeline' in patch && !['date', 'month', 'year', 'custom'].includes(patch.timeline)) {
+        next.date = '';
+        next.month = '';
+        next.year = '';
+        next.dateFrom = '';
+        next.dateTo = '';
+      }
+      return next;
+    });
+  };
+
+  // Keep active preview tab aligned with chosen report type.
+  const visibleTabs = filters.type === 'all'
+    ? ['rides', 'drivers', 'passengers', 'sosAlerts', 'complaints', 'payments']
+    : filters.type === 'safety'
+      ? ['sosAlerts', 'complaints']
+      : [filters.type];
+  const activeSheet = visibleTabs.includes(sheet) ? sheet : visibleTabs[0];
+
+  const onExport = async (overrideType) => {
+    setExportMsg({ error: '', ok: '' });
+    setExporting(true);
+    try {
+      const exportQs = buildReportQuery(overrideType ? { ...effective, type: overrideType } : effective);
+      const filename = await downloadFile(`/admin/reports/export?${exportQs}`, 'sherides-report.xlsx');
+      setExportMsg({ error: '', ok: `Downloaded ${filename}` });
+    } catch (err) {
+      setExportMsg({ error: err.message, ok: '' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const reset = () => {
+    setPage(0);
+    setFilters(DEFAULT_REPORT_FILTERS);
+    setDebouncedSearch('');
+    setExportMsg({ error: '', ok: '' });
+  };
+
+  const s = r?.summary;
+  const rows = r?.[activeSheet] || [];
+  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const pageRows = rows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
+  // Active filter chips for quick inspection and one-click removal.
+  const chips = [];
+  if (filters.timeline !== 'all') chips.push([`Timeline: ${r?.meta?.timelineLabel || filters.timeline}`, { timeline: 'all', date: '', month: '', year: '', dateFrom: '', dateTo: '' }]);
+  if (filters.timeOfDay !== 'all') chips.push([`Time: ${filters.timeOfDay}`, { timeOfDay: 'all' }]);
+  if (filters.driverId !== 'all') {
+    const dName = filters.driverId === 'unassigned' ? 'Unassigned' : (r?.options?.drivers?.find((d) => d._id === filters.driverId)?.name || 'Driver');
+    chips.push([`Driver: ${dName}`, { driverId: 'all' }]);
+  }
+  if (filters.passengerId !== 'all') {
+    const pName = r?.options?.passengers?.find((u) => u._id === filters.passengerId)?.name || 'Passenger';
+    chips.push([`Passenger: ${pName}`, { passengerId: 'all' }]);
+  }
+  if (filters.status !== 'all') chips.push([`Status: ${filters.status}`, { status: 'all' }]);
+  if (filters.tier !== 'all') chips.push([`Tier: ${TIER_NAME[filters.tier] || filters.tier}`, { tier: 'all' }]);
+  if (filters.safety !== 'all') chips.push([`Safety: ${filters.safety}`, { safety: 'all' }]);
+  if (filters.cancelBy !== 'all') chips.push([`Cancelled by: ${filters.cancelBy}`, { cancelBy: 'all' }]);
+  if (filters.driverStatus !== 'all') chips.push([`Driver status: ${filters.driverStatus}`, { driverStatus: 'all' }]);
+  if (filters.passengerStatus !== 'all') chips.push([`Passenger status: ${filters.passengerStatus}`, { passengerStatus: 'all' }]);
+  if (filters.paymentMethod !== 'all') chips.push([`Payment: ${filters.paymentMethod}`, { paymentMethod: 'all' }]);
+  if (filters.minFare !== '' || filters.maxFare !== '') chips.push([`Fare: ₹${filters.minFare || 0}–${filters.maxFare || '∞'}`, { minFare: '', maxFare: '' }]);
+  if (filters.minKm !== '' || filters.maxKm !== '') chips.push([`Distance: ${filters.minKm || 0}–${filters.maxKm || '∞'} km`, { minKm: '', maxKm: '' }]);
+  if (filters.search) chips.push([`Search: "${filters.search}"`, { search: '' }]);
+
+  const tabLabels = {
+    rides: `Rides (${r?.counts?.rides ?? 0})`,
+    drivers: `Drivers (${r?.counts?.drivers ?? 0})`,
+    passengers: `Passengers (${r?.counts?.passengers ?? 0})`,
+    sosAlerts: `SOS (${r?.counts?.sosAlerts ?? 0})`,
+    complaints: `Complaints (${r?.counts?.complaints ?? 0})`,
+    payments: `Payments (${r?.counts?.payments ?? 0})`,
+  };
+
+  const chartData = (r?.breakdown || []).slice(0, 14);
+
   return (
     <>
-      <PageHead title="Reports" sub="All time" />
-      <div className="grid g4" style={{ marginBottom: '1.1rem' }}>
-        <Stat icon="car" label="Completed rides" value={r.completed} />
-        <Stat icon="wallet" label="Gross fares" value={inr(r.grossFares)} />
-        <Stat icon="alert" label="SOS resolved" value={`${r.sosResolvedPct}%`} />
-        <Stat icon="star" label="Avg driver rating" value={r.avgRating ?? '—'} />
-      </div>
-      <div className="grid g4" style={{ marginBottom: '1.1rem' }}>
-        <Stat icon="users" label="Passengers" value={r.users} />
-        <Stat icon="car" label="Approved drivers" value={r.drivers} />
-        <Stat icon="x" label="Cancelled rides" value={r.cancelled} />
-        <Stat icon="ticket" label="Open complaints" value={r.openComplaints} />
-      </div>
-      <Card title="Completed rides per month"><Bars data={r.monthly} label={(d) => d.m} value={(d) => d.n} /></Card>
+      <PageHead title="Reports & Excel export" sub={r ? `${r.meta.timelineLabel} · ${r.counts.rides} rides matched` : 'Build custom filtered reports'}>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={reset} disabled={!chips.length && filters.type === 'all'}>Reset filters</button>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => onExport()} disabled={exporting || loading}>
+          <Icon name="download" size={16} />{exporting ? 'Preparing Excel…' : 'Download Excel (.xlsx)'}
+        </button>
+      </PageHead>
+
+      {(error || exportMsg.error) && <div className="error" role="alert">{exportMsg.error || error}</div>}
+      {exportMsg.ok && <div className="ok-msg" role="status">{exportMsg.ok}</div>}
+
+      <Card title="Report filters" style={{ marginBottom: '1.1rem' }}
+        action={(
+          <div className="row wrap">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMoreOpen((v) => !v)}>
+              <Icon name="filter" size={15} />{moreOpen ? 'Fewer filters' : 'More filters'}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={reload} disabled={loading}>Refresh</button>
+          </div>
+        )}>
+        <div className="row wrap" style={{ marginBottom: '.9rem', gap: '.4rem' }}>
+          {QUICK_TIMELINES.map(([val, lbl]) => (
+            <button key={val} type="button"
+              className={`btn btn-sm ${filters.timeline === val ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => set({ timeline: val })}>{lbl}</button>
+          ))}
+        </div>
+
+        <div className="grid g4" style={{ marginBottom: '.85rem' }}>
+          <div>
+            <label htmlFor="rep-type">Report type / Excel sheets</label>
+            <select id="rep-type" value={filters.type} onChange={(e) => set({ type: e.target.value })}>
+              {REPORT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rep-timeline">Timeline</label>
+            <select id="rep-timeline" value={filters.timeline} onChange={(e) => set({ timeline: e.target.value })}>
+              {TIMELINE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rep-month">Specific month</label>
+            <input id="rep-month" type="month" value={filters.month}
+              onChange={(e) => set({ month: e.target.value, date: '', year: '', dateFrom: '', dateTo: '', timeline: e.target.value ? 'month' : 'all' })} />
+          </div>
+          <div>
+            <label htmlFor="rep-date">Specific date</label>
+            <input id="rep-date" type="date" value={filters.date}
+              onChange={(e) => set({ date: e.target.value, month: '', year: '', dateFrom: '', dateTo: '', timeline: e.target.value ? 'date' : 'all' })} />
+          </div>
+        </div>
+
+        <div className="grid g4" style={{ marginBottom: '.85rem' }}>
+          <div>
+            <label htmlFor="rep-from">From date</label>
+            <input id="rep-from" type="date" value={filters.dateFrom}
+              onChange={(e) => set({ dateFrom: e.target.value, date: '', month: '', year: '', timeline: e.target.value || filters.dateTo ? 'custom' : 'all' })} />
+          </div>
+          <div>
+            <label htmlFor="rep-to">To date</label>
+            <input id="rep-to" type="date" value={filters.dateTo}
+              onChange={(e) => set({ dateTo: e.target.value, date: '', month: '', year: '', timeline: filters.dateFrom || e.target.value ? 'custom' : 'all' })} />
+          </div>
+          <div>
+            <label htmlFor="rep-driver">Driver</label>
+            <select id="rep-driver" value={filters.driverId} onChange={(e) => set({ driverId: e.target.value })}>
+              <option value="all">All drivers</option>
+              <option value="unassigned">Unassigned rides</option>
+              {(r?.options?.drivers || []).map((d) => (
+                <option key={d._id} value={d._id}>{d.name} · {d.vehiclePlate}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rep-passenger">Passenger</label>
+            <select id="rep-passenger" value={filters.passengerId} onChange={(e) => set({ passengerId: e.target.value })}>
+              <option value="all">All passengers</option>
+              {(r?.options?.passengers || []).map((u) => (
+                <option key={u._id} value={u._id}>{u.name} · {u.email}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid g4">
+          <div>
+            <label htmlFor="rep-status">Ride status</label>
+            <select id="rep-status" value={filters.status} onChange={(e) => set({ status: e.target.value })}>
+              <option value="all">All statuses</option>
+              <option value="completed">Completed</option>
+              <option value="cancelled">Cancelled</option>
+              <option value="active">Active (in progress)</option>
+              {RIDE_STATES.filter((st) => st !== 'completed').map((st) => (
+                <option key={st} value={st}>{STATE_LABEL[st]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rep-tier">Ride tier</label>
+            <select id="rep-tier" value={filters.tier} onChange={(e) => set({ tier: e.target.value })}>
+              <option value="all">All tiers</option>
+              <option value="lite">SheRides Lite</option>
+              <option value="prime">SheRides Prime</option>
+              <option value="night">Night Guardian (retired)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rep-tod">Time of day</label>
+            <select id="rep-tod" value={filters.timeOfDay} onChange={(e) => set({ timeOfDay: e.target.value })}>
+              <option value="all">All hours</option>
+              <option value="morning">Morning (06:00–12:00)</option>
+              <option value="afternoon">Afternoon (12:00–17:00)</option>
+              <option value="evening">Evening (17:00–21:00)</option>
+              <option value="night">Night (21:00–06:00)</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rep-search">Search (name, plate, route, ID)</label>
+            <input id="rep-search" placeholder="e.g. Priya, Navrangpura, KA 01…" value={filters.search}
+              onChange={(e) => set({ search: e.target.value })} />
+          </div>
+        </div>
+
+        {moreOpen && (
+          <div style={{ marginTop: '.9rem', paddingTop: '.9rem', borderTop: '1px solid var(--line)' }}>
+            <div className="grid g4" style={{ marginBottom: '.85rem' }}>
+              <div>
+                <label htmlFor="rep-safety">Safety / incident filter</label>
+                <select id="rep-safety" value={filters.safety} onChange={(e) => set({ safety: e.target.value })}>
+                  <option value="all">All rides</option>
+                  <option value="flagged">Any safety flag</option>
+                  <option value="sos">SOS triggered</option>
+                  <option value="deviated">Off-route deviation</option>
+                  <option value="complaint">Has complaint</option>
+                  <option value="clean">Clean rides only</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rep-cancelby">Cancelled by</label>
+                <select id="rep-cancelby" value={filters.cancelBy} onChange={(e) => set({ cancelBy: e.target.value })}>
+                  <option value="all">Any</option>
+                  <option value="passenger">Passenger</option>
+                  <option value="driver">Driver</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rep-drvstat">Driver account / KYC</label>
+                <select id="rep-drvstat" value={filters.driverStatus} onChange={(e) => set({ driverStatus: e.target.value })}>
+                  <option value="all">All drivers</option>
+                  <option value="approved">Approved</option>
+                  <option value="pending">Pending KYC</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="blocked">Blocked</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rep-paxstat">Passenger account</label>
+                <select id="rep-paxstat" value={filters.passengerStatus} onChange={(e) => set({ passengerStatus: e.target.value })}>
+                  <option value="all">All passengers</option>
+                  <option value="active">Active</option>
+                  <option value="blocked">Blocked</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid g4">
+              <div>
+                <label htmlFor="rep-paymethod">Payment method</label>
+                <select id="rep-paymethod" value={filters.paymentMethod} onChange={(e) => set({ paymentMethod: e.target.value })}>
+                  <option value="all">All methods</option>
+                  <option value="wallet">Wallet (ride debit)</option>
+                  <option value="topup">Wallet top-up</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rep-year">Specific year</label>
+                <input id="rep-year" type="number" min="2020" max="2099" placeholder="e.g. 2026" value={filters.year}
+                  onChange={(e) => set({ year: e.target.value, date: '', month: '', dateFrom: '', dateTo: '', timeline: e.target.value.length === 4 ? 'year' : 'all' })} />
+              </div>
+              <div>
+                <label htmlFor="rep-fare">Fare range (₹ min / max)</label>
+                <div className="row" style={{ gap: '.4rem' }}>
+                  <input aria-label="Min fare" type="number" min="0" placeholder="Min" value={filters.minFare} onChange={(e) => set({ minFare: e.target.value })} />
+                  <input aria-label="Max fare" type="number" min="0" placeholder="Max" value={filters.maxFare} onChange={(e) => set({ maxFare: e.target.value })} />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="rep-km">Distance (km min / max)</label>
+                <div className="row" style={{ gap: '.4rem' }}>
+                  <input aria-label="Min km" type="number" min="0" step="0.1" placeholder="Min" value={filters.minKm} onChange={(e) => set({ minKm: e.target.value })} />
+                  <input aria-label="Max km" type="number" min="0" step="0.1" placeholder="Max" value={filters.maxKm} onChange={(e) => set({ maxKm: e.target.value })} />
+                </div>
+              </div>
+            </div>
+            <div className="grid g4" style={{ marginTop: '.85rem' }}>
+              <div>
+                <label htmlFor="rep-group">Group breakdown by</label>
+                <select id="rep-group" value={filters.groupBy} onChange={(e) => set({ groupBy: e.target.value })}>
+                  <option value="month">Month</option>
+                  <option value="day">Day</option>
+                  <option value="driver">Driver</option>
+                  <option value="passenger">Passenger</option>
+                  <option value="tier">Tier</option>
+                  <option value="status">Status</option>
+                  <option value="hour">Time of day</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rep-sort">Sort rides by</label>
+                <select id="rep-sort" value={filters.sort} onChange={(e) => set({ sort: e.target.value })}>
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="fare_desc">Highest fare</option>
+                  <option value="fare_asc">Lowest fare</option>
+                  <option value="km_desc">Longest distance</option>
+                  <option value="km_asc">Shortest distance</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {chips.length > 0 && (
+          <div className="chip-list" style={{ marginTop: '.9rem' }}>
+            {chips.map(([lbl, patch]) => (
+              <span key={lbl} className="chip">{lbl} <button type="button" aria-label={`Remove ${lbl}`} onClick={() => set(patch)}>×</button></span>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {!s ? <Card><Empty loading={loading} error={error}>No report data.</Empty></Card> : (
+        <>
+          <div className="grid g4" style={{ marginBottom: '1.1rem' }}>
+            <Stat icon="car" label={`Completed / Total (${s.completionRate}%)`} value={`${s.completed} / ${s.totalRides}`} />
+            <Stat icon="wallet" label={`Gross fares (avg ${inr(s.avgFare)})`} value={inr(s.grossFares)} />
+            <Stat icon="route" label={`Distance (avg ${s.avgKm} km)`} value={`${s.totalKm} km`} />
+            <Stat icon="star" label={`Avg rating (${s.sosResolvedPct}% SOS resolved)`} value={s.avgRating ?? '—'} />
+          </div>
+          <div className="grid g4" style={{ marginBottom: '1.1rem' }}>
+            <Stat icon="x" label="Cancelled / Active" value={`${s.cancelled} / ${s.active}`} />
+            <Stat icon="alert" label={`SOS alerts (${s.sosActive} active)`} value={s.sosTotal} />
+            <Stat icon="ticket" label={`Complaints (${s.openComplaints} open)`} value={s.complaintsTotal} />
+            <Stat icon="clock" label="Avg wait / trip (min)" value={`${s.avgWaitMin ?? '—'} / ${s.avgDurationMin ?? '—'}`} />
+          </div>
+
+          <div className="grid g2" style={{ marginBottom: '1.1rem' }}>
+            <Card title={`Rides by ${filters.groupBy}`}
+              action={(
+                <select aria-label="Group by" className="select-sm" value={filters.groupBy} onChange={(e) => set({ groupBy: e.target.value })}>
+                  <option value="month">Month</option>
+                  <option value="day">Day</option>
+                  <option value="driver">Driver</option>
+                  <option value="passenger">Passenger</option>
+                  <option value="tier">Tier</option>
+                  <option value="status">Status</option>
+                  <option value="hour">Time of day</option>
+                </select>
+              )}>
+              {chartData.length ? <Bars data={chartData} label={(d) => d.label} value={(d) => d.total} /> : <p className="muted">No matching rides for chart.</p>}
+            </Card>
+            <Card title="Breakdown summary">
+              {!r.breakdown.length ? <p className="muted">No records match the active filters.</p> : (
+                <div className="table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+                  <table>
+                    <thead><tr><th>{filters.groupBy}</th><th>Rides</th><th>Done</th><th>Cancel</th><th>Fares</th><th>km</th></tr></thead>
+                    <tbody>
+                      {r.breakdown.map((b) => (
+                        <tr key={b.key}>
+                          <td><strong>{b.label}</strong></td>
+                          <td>{b.total}</td>
+                          <td>{b.completed}</td>
+                          <td>{b.cancelled}</td>
+                          <td>{inr(b.fares)}</td>
+                          <td>{b.km}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <Card title="Report preview"
+            action={(
+              <div className="row wrap">
+                {filters.type !== 'all' && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => onExport('all')} disabled={exporting}>
+                    <Icon name="download" size={15} />Export all sheets (.xlsx)
+                  </button>
+                )}
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => onExport()} disabled={exporting}>
+                  <Icon name="download" size={15} />Download Excel
+                </button>
+              </div>
+            )}>
+            {visibleTabs.length > 1 && (
+              <div className="tabs" role="tablist" style={{ marginBottom: '1rem' }}>
+                {visibleTabs.map((t) => (
+                  <button key={t} type="button" role="tab" aria-selected={activeSheet === t}
+                    className={activeSheet === t ? 'active' : ''}
+                    onClick={() => { setSheet(t); setPage(0); }}>
+                    {tabLabels[t]}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!pageRows.length ? <p className="muted">No records match the current filters.</p> : (
+              <div className="table-wrap">
+                {activeSheet === 'rides' && (
+                  <table>
+                    <thead><tr><th>Date</th><th>Passenger</th><th>Driver</th><th>Route</th><th>Tier</th><th>km</th><th>Fare</th><th>Status</th><th>Safety</th></tr></thead>
+                    <tbody>
+                      {pageRows.map((x) => (
+                        <tr key={x._id}>
+                          <td className="small">{fmtDate(x.createdAt)}</td>
+                          <td>{x.user?.name || '—'}</td>
+                          <td>{x.driver ? `${x.driver.name} · ${x.driver.vehiclePlate}` : '—'}</td>
+                          <td className="small">{x.pickup?.address} → {x.drop?.address}</td>
+                          <td>{TIER_NAME[x.tier] || x.tier}</td>
+                          <td>{x.km ?? '—'}</td>
+                          <td>{inr(x.fare)}</td>
+                          <td><Badge value={x.status} /></td>
+                          <td>
+                            {x.hasSos && <><Badge value="sos" label="SOS" /> </>}
+                            {x.deviated && <><Badge value="deviation" label="Off route" /> </>}
+                            {x.complaintStatus && <Badge value="open" label={`Complaint: ${x.complaintStatus}`} />}
+                            {!x.hasSos && !x.deviated && !x.complaintStatus && <span className="muted small">Clear</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {activeSheet === 'drivers' && (
+                  <table>
+                    <thead><tr><th>Driver</th><th>Vehicle</th><th>KYC</th><th>Account</th><th>Period rides</th><th>Completed</th><th>Earnings</th><th>km</th><th>Rating</th></tr></thead>
+                    <tbody>
+                      {pageRows.map((d) => (
+                        <tr key={d._id}>
+                          <td><strong>{d.name}</strong><div className="muted small">{d.email}</div></td>
+                          <td>{d.vehicleModel}<div className="muted small">{d.vehiclePlate}</div></td>
+                          <td><Badge value={d.verificationStatus} /></td>
+                          <td><Badge value={d.status} /></td>
+                          <td>{d.periodRides}</td>
+                          <td>{d.periodCompleted}</td>
+                          <td>{inr(d.periodEarnings)}</td>
+                          <td>{d.periodKm}</td>
+                          <td>{d.periodRating ?? d.rating ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {activeSheet === 'passengers' && (
+                  <table>
+                    <thead><tr><th>Passenger</th><th>Phone</th><th>Account</th><th>Wallet</th><th>Period rides</th><th>Completed</th><th>Spent</th><th>SOS</th></tr></thead>
+                    <tbody>
+                      {pageRows.map((u) => (
+                        <tr key={u._id}>
+                          <td><strong>{u.name}</strong><div className="muted small">{u.email}</div></td>
+                          <td>{u.phone}</td>
+                          <td><Badge value={u.status} /></td>
+                          <td>{inr(u.walletBalance)}</td>
+                          <td>{u.periodRides}</td>
+                          <td>{u.periodCompleted}</td>
+                          <td>{inr(u.periodSpent)}</td>
+                          <td>{u.periodSos}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {activeSheet === 'sosAlerts' && (
+                  <table>
+                    <thead><tr><th>Triggered</th><th>Raised by</th><th>Passenger</th><th>Driver</th><th>Route</th><th>Status</th><th>Resolved</th></tr></thead>
+                    <tbody>
+                      {pageRows.map((a) => (
+                        <tr key={a._id}>
+                          <td className="small">{fmtDate(a.triggeredAt)}</td>
+                          <td>{a.raisedBy}</td>
+                          <td>{a.user?.name || '—'}</td>
+                          <td>{a.driver ? `${a.driver.name} · ${a.driver.vehiclePlate}` : '—'}</td>
+                          <td className="small">{a.ride ? `${a.ride.pickup?.address} → ${a.ride.drop?.address}` : 'Outside ride'}</td>
+                          <td><Badge value={a.status === 'active' ? 'sos' : 'resolved'} label={a.status} /></td>
+                          <td className="small">{a.resolvedAt ? fmtDate(a.resolvedAt) : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {activeSheet === 'complaints' && (
+                  <table>
+                    <thead><tr><th>Date</th><th>Raised by</th><th>Passenger</th><th>Driver</th><th>Description</th><th>Status</th></tr></thead>
+                    <tbody>
+                      {pageRows.map((c) => (
+                        <tr key={c._id}>
+                          <td className="small">{fmtDate(c.createdAt)}</td>
+                          <td>{c.raisedBy}</td>
+                          <td>{c.ride?.user?.name || '—'}</td>
+                          <td>{c.ride?.driver?.name || '—'}</td>
+                          <td className="small">{c.description}</td>
+                          <td><Badge value={c.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {activeSheet === 'payments' && (
+                  <table>
+                    <thead><tr><th>Date</th><th>Passenger</th><th>Method</th><th>Amount</th><th>Status</th><th>Route / note</th></tr></thead>
+                    <tbody>
+                      {pageRows.map((p) => (
+                        <tr key={p._id}>
+                          <td className="small">{fmtDate(p.createdAt)}</td>
+                          <td>{p.user?.name || '—'}</td>
+                          <td>{p.method}</td>
+                          <td>{inr(p.amount)}</td>
+                          <td><Badge value={p.status === 'success' ? 'completed' : 'cancelled'} label={p.status} /></td>
+                          <td className="small">{p.ride ? `${p.ride.pickup?.address} → ${p.ride.drop?.address}` : 'Wallet top-up'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+
+            {rows.length > PAGE_SIZE && (
+              <div className="row spread" style={{ marginTop: '.9rem' }}>
+                <span className="muted small">Showing {safePage * PAGE_SIZE + 1}–{Math.min(rows.length, (safePage + 1) * PAGE_SIZE)} of {rows.length}</span>
+                <div className="row">
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={safePage === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>Prev</button>
+                  <span className="small muted">{safePage + 1} / {totalPages}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={safePage >= totalPages - 1} onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}>Next</button>
+                </div>
+              </div>
+            )}
+          </Card>
+        </>
+      )}
     </>
   );
 }
