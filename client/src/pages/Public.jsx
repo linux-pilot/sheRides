@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon, Logo } from '../components/ui.jsx';
+import { FaqList } from '../components/Faq.jsx';
 import { login, register, ROLE_HOME, uploadDocument, useApi } from '../api.js';
 import { LICENCE, PHONE_PATTERN, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../constants.js';
 
@@ -8,11 +9,24 @@ function PublicNav() {
   return (
     <header className="public-nav">
       <Logo />
-      <nav className="row">
+      <nav className="row wrap" style={{ gap: '.5rem' }}>
+        <Link to="/faq" className="btn btn-ghost btn-sm">FAQ</Link>
         <Link to="/signin" className="btn btn-ghost btn-sm">Sign in</Link>
         <Link to="/signup" className="btn btn-primary btn-sm">Get started</Link>
       </nav>
     </header>
+  );
+}
+
+function PublicFooter() {
+  return (
+    <footer className="footer muted small">
+      <span>© 2026 SheRides</span>
+      <span className="row" style={{ gap: '1rem' }}>
+        <Link to="/faq">FAQ</Link>
+        <span>Emergency? Call 112</span>
+      </span>
+    </footer>
   );
 }
 
@@ -71,10 +85,31 @@ export function Home() {
         </div>
       </section>
 
-      <footer className="footer muted small">
-        <span>© 2026 SheRides</span>
-        <span>Emergency? Call 112</span>
-      </footer>
+      <section id="faq" className="section cream">
+        <h2>Frequently asked questions</h2>
+        <p className="muted">Everything you need to know about SheRides, verification, safety and support.</p>
+        <div style={{ marginTop: '1.5rem' }}>
+          <FaqList />
+        </div>
+      </section>
+
+      <PublicFooter />
+    </>
+  );
+}
+
+export function FaqPublic() {
+  return (
+    <>
+      <PublicNav />
+      <section className="section">
+        <h1 style={{ fontSize: 'clamp(1.7rem, 4vw, 2.4rem)' }}>Frequently asked questions</h1>
+        <p className="muted">Everything you need to know about SheRides, verification, safety and support.</p>
+        <div style={{ marginTop: '1.5rem' }}>
+          <FaqList />
+        </div>
+      </section>
+      <PublicFooter />
     </>
   );
 }
@@ -132,7 +167,7 @@ export function SignIn() {
         <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="email" placeholder="you@example.com" /></div>
         <div className="field"><label htmlFor="pw">Password</label><input id="pw" name="password" type="password" required autoComplete="current-password" /></div>
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        <p className="muted small" style={{ marginTop: '1rem', textAlign: 'center' }}>New here? <Link to="/signup">Get started</Link></p>
+        <p className="muted small" style={{ marginTop: '1rem', textAlign: 'center' }}>New here? <Link to="/signup">Get started</Link> · <Link to="/faq">FAQ</Link></p>
       </form>
     </AuthLayout>
   );
@@ -207,7 +242,7 @@ export function GetStarted() {
         )}
         <div className="field"><label htmlFor="pw">Password</label><input id="pw" name="password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" /></div>
         <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
-        <p className="muted small" style={{ marginTop: '1rem', textAlign: 'center' }}>Already have an account? <Link to="/signin">Sign in</Link></p>
+        <p className="muted small" style={{ marginTop: '1rem', textAlign: 'center' }}>Already have an account? <Link to="/signin">Sign in</Link> · <Link to="/faq">FAQ</Link></p>
       </form>
     </AuthLayout>
   );

@@ -4,6 +4,7 @@ import { Badge, Card, Empty, fmtDate, Icon, inr, PageHead, Stars, StarInput, Sta
 import { liveCar, MapView, tripMarkers } from '../components/MapView.jsx';
 import { Messages } from '../components/Chat.jsx';
 import { SupportTickets } from '../components/Tickets.jsx';
+import { FaqPage } from '../components/Faq.jsx';
 import { localEmit, request, setSessionName, useAction, useApi, useLive } from '../api.js';
 import { MAX_CONTACTS, MAX_PLACES, OTP_PENDING, PHONE_PATTERN, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
 
@@ -673,6 +674,7 @@ export const passenger = {
     { to: 'safety', label: 'Safety centre', icon: 'shield', Page: Safety },
     { to: 'notifications', label: 'Notifications', icon: 'bell', count: 'unread', Page: Notifications },
     { to: 'support', label: 'Help & support', icon: 'ticket', Page: SupportTickets },
+    { to: 'faq', label: 'FAQ', icon: 'help', Page: FaqPage },
     { to: 'profile', label: 'Profile', icon: 'user', Page: Profile },
     { to: 'settings', label: 'Settings', icon: 'gear', Page: Settings },
   ],

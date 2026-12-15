@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Badge, Card, Empty, fmtDate, PageHead, sentence, Stat } from '../components/ui.jsx';
+import { FaqPage } from '../components/Faq.jsx';
 import { getSession, request, useApi } from '../api.js';
 import { TICKET_STATUS } from '../constants.js';
 
@@ -111,5 +112,6 @@ export const support = {
     { to: '', label: 'Dashboard', icon: 'home', Page: Dashboard },
     { to: 'queue', label: 'Ticket queue', icon: 'ticket', count: 'open', Page: () => <TicketQueue /> },
     { to: 'history', label: 'History', icon: 'clock', Page: () => <TicketQueue resolved /> },
+    { to: 'faq', label: 'FAQ', icon: 'help', Page: FaqPage },
   ],
 };

@@ -4,6 +4,7 @@ import { Badge, Bars, Card, Empty, fmtDate, Icon, inr, PageHead, Stars, Stat, To
 import { liveCar, MapView, tripMarkers } from '../components/MapView.jsx';
 import { Messages } from '../components/Chat.jsx';
 import { SupportTickets } from '../components/Tickets.jsx';
+import { FaqPage } from '../components/Faq.jsx';
 import { liveSend, openFile, request, uploadDocument, useAction, useApi, useLive } from '../api.js';
 import {
   KYC_TYPES, MONITORED, NEXT_STATUS, PAST, RIDE_STATES, STATE_LABEL, TIER_NAME, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError,
@@ -389,6 +390,7 @@ export const driver = {
     { to: 'ratings', label: 'Ratings', icon: 'star', Page: Ratings },
     { to: 'messages', label: 'Messages', icon: 'chat', Page: () => <Messages role="driver" /> },
     { to: 'tickets', label: 'Support', icon: 'ticket', Page: SupportTickets },
+    { to: 'faq', label: 'FAQ', icon: 'help', Page: FaqPage },
     { to: 'profile', label: 'Profile & KYC', icon: 'user', Page: Profile },
   ],
 };

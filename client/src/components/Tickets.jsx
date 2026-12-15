@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Badge, Card, Empty, fmtDate, PageHead } from './ui.jsx';
+import { FaqList } from './Faq.jsx';
 import { request, useAction, useApi } from '../api.js';
 import { TICKET_CATEGORIES } from '../constants.js';
 
@@ -47,6 +48,10 @@ export function SupportTickets() {
             </ul>
           )}
         </Card>
+      </div>
+      <div style={{ marginTop: '1.8rem' }}>
+        <h2 style={{ marginBottom: '1rem' }}>Frequently asked questions</h2>
+        <FaqList />
       </div>
     </>
   );

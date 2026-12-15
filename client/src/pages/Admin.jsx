@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Bars, Card, Empty, fmtDate, Icon, inr, PageHead, Stat } from '../components/ui.jsx';
+import { FaqPage } from '../components/Faq.jsx';
 import { liveCar, MapView } from '../components/MapView.jsx';
 import { downloadFile, localEmit, openFile, request, useApi, useLive } from '../api.js';
 import { COMPLAINT_STATUS, REVIEW_FILTERS, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
@@ -983,5 +984,6 @@ export const admin = {
     { to: 'sos', label: 'SOS alerts', icon: 'alert', count: 'sos', Page: Sos },
     { to: 'zones', label: 'Safety zones', icon: 'shield', Page: Zones },
     { to: 'reports', label: 'Reports', icon: 'chart', Page: Reports },
+    { to: 'faq', label: 'FAQ', icon: 'help', Page: FaqPage },
   ],
 };

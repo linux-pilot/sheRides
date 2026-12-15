@@ -4,7 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import './styles.css';
 import { Shell } from './components/Shell.jsx';
 import { ErrorBoundary } from './components/ui.jsx';
-import { GetStarted, Home, SignIn } from './pages/Public.jsx';
+import { FaqPublic, GetStarted, Home, SignIn } from './pages/Public.jsx';
 import { passenger } from './pages/Passenger.jsx';
 import { driver } from './pages/Driver.jsx';
 import { admin } from './pages/Admin.jsx';
@@ -29,6 +29,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Home />} />
+        <Route path="/faq" element={<FaqPublic />} />
         <Route path="/signin" element={<SignIn />} />
         <Route path="/signup" element={<GetStarted />} />
         {AREAS.map((a) => (
