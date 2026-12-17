@@ -128,6 +128,9 @@ input[type=file]:active::file-selector-button { transform: scale(.96); }
 /* ---------- Cards & grid ---------- */
 .card { position: relative; background: var(--surface-1); border-radius: var(--radius); padding: 1.5rem; min-width: 0; }
 .card .card { background: var(--surface-2); }
+/* Fields sitting on a surface-2 background (nested card, list row) step up one tone so they stay visible. */
+:is(.card .card, .list li, .faq-item) :is(input, select, textarea) { background: var(--surface-3); }
+:is(.card .card, .list li, .faq-item) :is(input, select, textarea):hover { background: #3a3040; }
 .lift { transition: transform .35s var(--ease), background .35s var(--ease); }
 @media (hover: hover) { .lift:hover { transform: translateY(-3px); } }
 .card-title { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: 1rem; }
@@ -252,6 +255,7 @@ tr:last-child td { border-bottom: 0; }
 
 /* ---------- Map ---------- */
 .map { width: 100%; height: var(--map-h, 320px); border-radius: 24px; overflow: hidden; background: #1a1520; z-index: 0; }
+.leaflet-container { background: #1a1520 !important; font-family: var(--sans); }
 .leaflet-tile-pane { filter: invert(1) hue-rotate(200deg) brightness(.78) contrast(.92) saturate(.55); }
 .leaflet-bar { box-shadow: var(--shadow) !important; border: 0 !important; border-radius: 14px !important; overflow: hidden; }
 .leaflet-bar a { background: var(--surface-3) !important; color: var(--cream) !important; border-color: var(--line) !important; }
@@ -302,9 +306,9 @@ tr:last-child td { border-bottom: 0; }
 /* ---------- Bar chart ---------- */
 .bars { display: flex; align-items: flex-end; gap: .6rem; height: 180px; }
 .bars div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .4rem; height: 100%; justify-content: flex-end; font-size: .74rem; color: var(--muted); }
-.bars span { width: 100%; border-radius: 14px; background: var(--surface-3); min-height: 6px; transform-origin: bottom; animation: grow .9s var(--ease) both; }
-.bars div:hover span { background: var(--pink); }
-.bars div:last-child span { background: var(--pink); }
+.bars span { width: 100%; border-radius: 14px; background: var(--pink); min-height: 6px; transform-origin: bottom; animation: grow .9s var(--ease) both; transition: background var(--fast) var(--ease); }
+.bars div:hover span { background: var(--pink-light); }
+.bars small { font-weight: 700; color: var(--cream); }
 
 /* ---------- Modal ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(30, 10, 16, .82); display: grid; place-items: center; z-index: 2000; padding: 1rem; animation: fade .25s var(--ease) both; }
