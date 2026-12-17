@@ -66,9 +66,9 @@ export function Home() {
     <>
       <PublicNav />
       <section className="hero">
-        <div>
-          <span className="badge pink">For women, by women</span>
-          <h1 style={{ marginTop: '1rem' }}>Rides where <span className="grad-text">safety</span> is the default setting.</h1>
+        <div className="hero-main">
+          <span className="badge pink" style={{ alignSelf: 'flex-start' }}>For women, by women</span>
+          <h1>Rides where safety is the <span className="grad-text">default</span> setting.</h1>
           <p>SheRides connects verified women passengers with verified women drivers, with SOS, live trip sharing and route monitoring built into every trip.</p>
           <div className="row wrap hero-cta">
             {home ? (
@@ -84,12 +84,27 @@ export function Home() {
             )}
           </div>
         </div>
+        <div className="hero-art" aria-hidden="true">
+          <svg className="blob" viewBox="0 0 400 400"><path d="M200 20c30 0 40 30 66 42s58 2 74 28-10 52-6 82 36 50 26 78-46 30-66 52-26 58-58 62-48-26-76-34-62 6-82-18 2-56-6-84-44-50-30-78 50-24 72-44 56-86 86-86z" /></svg>
+          <div className="sticker">100%<br />her</div>
+          <div className="ride-peek">
+            <div className="row">
+              <div className="avatar" style={{ width: 52, height: 52, borderRadius: 18, background: 'var(--purple)', color: 'var(--on-purple)' }}>A</div>
+              <div><strong>Your driver is 3 min away</strong><div className="muted small">Verified · KYC approved</div></div>
+            </div>
+            <div className="otp-row"><span className="muted small">Safety OTP</span><span className="otp">••••••</span></div>
+          </div>
+          <div className="hero-pills">
+            <span style={{ background: 'var(--sos)', color: '#fff' }}>SOS</span>
+            <span style={{ flex: 2, background: 'var(--navy)', color: '#ffd9e3' }}>Trip shared live</span>
+          </div>
+        </div>
       </section>
 
       <section className="section cream">
         <h2>Safety, built into every kilometre</h2>
         <p className="muted">Not an add-on. Every SheRides trip ships with these safeguards switched on.</p>
-        <div className="grid g3" style={{ marginTop: '1.5rem' }}>
+        <div className="grid g3 bento" style={{ marginTop: '1.5rem' }}>
           {FEATURES.map((f) => (
             <div className="card lift" key={f.title}>
               <div className="feature-icon"><Icon name={f.icon} /></div>
@@ -123,6 +138,16 @@ export function Home() {
         </div>
       </section>
 
+      {!home && (
+        <section className="cta-band">
+          <h2>ready when<br />you are.</h2>
+          <div className="row wrap">
+            <Link to="/signup" className="btn">Create account</Link>
+            <Link to="/signin" className="btn btn-ghost">Sign in</Link>
+          </div>
+        </section>
+      )}
+
       <PublicFooter />
     </>
   );
@@ -150,8 +175,8 @@ function AuthLayout({ children, title, sub }) {
       <div className="auth-side">
         <Logo />
         <div>
-          <h1 style={{ fontSize: '2.6rem' }}>{title}</h1>
-          <p style={{ fontSize: '1.05rem', opacity: .8 }}>{sub}</p>
+          <h1 style={{ fontSize: 'clamp(2.8rem, 5vw, 4.6rem)' }}>{title}</h1>
+          <p style={{ fontSize: '1.15rem', fontWeight: 500, maxWidth: '26rem' }}>{sub}</p>
         </div>
         <p className="small" style={{ opacity: .7 }}>Every account is verified. SheRides is open to women only.</p>
       </div>
