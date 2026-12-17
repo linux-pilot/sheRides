@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorBoundary, Icon, Logo } from './ui.jsx';
 import { SosModal } from './SosModal.jsx';
-import { getSession, signOut, useApi, useLive } from '../api.js';
+import { signOut, useApi, useLive, useSession } from '../api.js';
 
 const noCounts = () => ({});
 
@@ -41,9 +41,7 @@ function Toasts({ role }) {
 // Shared app layout for every role: sidebar (drawer on mobile) + app bar + page outlet.
 // `Background`: an area's always-on component (e.g. the driver's GPS sender).
 export function Shell({ role, base, menu, sos = false, useCounts = noCounts, Background }) {
-  const [, rerender] = useState(0);
-  useLive(({ type }) => { if (type === 'session:changed') rerender((n) => n + 1); });
-  const user = getSession()?.name || role;
+  const user = useSession()?.name || role;
   const nav = useNavigate();
   const counts = useCounts();
   const [open, setOpen] = useState(false);

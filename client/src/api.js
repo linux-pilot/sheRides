@@ -10,10 +10,19 @@ export const ROLE_HOME = { passenger: '/app', driver: '/driver', admin: '/admin'
 
 // ponytail: JWT kept in localStorage for the demo. Upgrade: httpOnly cookie set by the server.
 export function getSession() {
-  try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; }
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    return s?.token && ROLE_HOME[s.role] ? s : null;
+  } catch {
+    return null;
+  }
 }
 const saveSession = (s) => localStorage.setItem(KEY, JSON.stringify(s));
-export const signOut = () => { localStorage.removeItem(KEY); disconnect(); };
+export const signOut = () => {
+  localStorage.removeItem(KEY);
+  disconnect();
+  dispatch({ type: 'session:changed' });
+};
 
 const inAppArea = () => Object.values(ROLE_HOME).some((b) => location.pathname === b || location.pathname.startsWith(`${b}/`));
 
@@ -24,6 +33,7 @@ window.addEventListener('storage', (e) => {
   const token = (v) => { try { return JSON.parse(v)?.token; } catch { return undefined; } };
   if (e.key === KEY && token(e.oldValue) === token(e.newValue)) return; // same account (e.g. name edit)
   disconnect();
+  dispatch({ type: 'session:changed' });
   if (!inAppArea()) return;
   const s = getSession();
   location.assign(s ? ROLE_HOME[s.role] : '/signin');
@@ -59,6 +69,7 @@ export async function request(path, { method = 'GET', body } = {}) {
 const startSession = ({ token, role, user }) => {
   disconnect();
   saveSession({ token, role, id: user._id, name: user.name });
+  dispatch({ type: 'session:changed' });
   return role;
 };
 
@@ -121,6 +132,12 @@ export function useLive(handler) {
     connect();
     return () => { listeners.delete(fn); };
   }, []);
+}
+
+export function useSession() {
+  const [, rerender] = useState(0);
+  useLive(({ type }) => { if (type === 'session:changed') rerender((n) => n + 1); });
+  return getSession();
 }
 
 // Load one API resource in a component: { data, error, loading, reload, setData }.

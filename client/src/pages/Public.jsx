@@ -2,17 +2,35 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon, Logo } from '../components/ui.jsx';
 import { FaqList } from '../components/Faq.jsx';
-import { login, register, ROLE_HOME, uploadDocument, useApi } from '../api.js';
+import { login, register, ROLE_HOME, signOut, uploadDocument, useApi, useSession } from '../api.js';
 import { LICENCE, PHONE_PATTERN, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../constants.js';
 
+const HERO_CTA = {
+  passenger: { primary: 'Book a ride', secondary: { label: 'Safety centre', to: '/app/safety' } },
+  driver: { primary: 'Go to dashboard', secondary: { label: 'Current trip', to: '/driver/trip' } },
+  admin: { primary: 'Admin dashboard', secondary: { label: 'Live rides', to: '/admin/rides' } },
+  support: { primary: 'Support desk', secondary: { label: 'Ticket queue', to: '/support/queue' } },
+};
+
 function PublicNav() {
+  const session = useSession();
+  const home = ROLE_HOME[session?.role];
   return (
     <header className="public-nav">
       <Logo />
       <nav className="row wrap" style={{ gap: '.5rem' }}>
         <Link to="/faq" className="btn btn-ghost btn-sm">FAQ</Link>
-        <Link to="/signin" className="btn btn-ghost btn-sm">Sign in</Link>
-        <Link to="/signup" className="btn btn-primary btn-sm">Get started</Link>
+        {home ? (
+          <>
+            <Link to={home} className="btn btn-primary btn-sm">Dashboard</Link>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { if (window.confirm('Sign out of SheRides?')) signOut(); }}>Sign out</button>
+          </>
+        ) : (
+          <>
+            <Link to="/signin" className="btn btn-ghost btn-sm">Sign in</Link>
+            <Link to="/signup" className="btn btn-primary btn-sm">Get started</Link>
+          </>
+        )}
       </nav>
     </header>
   );
@@ -41,6 +59,9 @@ const FEATURES = [
 
 export function Home() {
   const tiers = useApi('/tiers').data || [];
+  const session = useSession();
+  const home = ROLE_HOME[session?.role];
+  const cta = HERO_CTA[session?.role];
   return (
     <>
       <PublicNav />
@@ -50,8 +71,17 @@ export function Home() {
           <h1 style={{ marginTop: '1rem' }}>Rides where <span className="grad-text">safety</span> is the default setting.</h1>
           <p>SheRides connects verified women passengers with verified women drivers, with SOS, live trip sharing and route monitoring built into every trip.</p>
           <div className="row wrap hero-cta">
-            <Link to="/signup" className="btn btn-primary">Book your first ride</Link>
-            <Link to="/signup?role=driver" className="btn btn-ghost">Drive with SheRides</Link>
+            {home ? (
+              <>
+                <Link to={home} className="btn btn-primary">{cta.primary}</Link>
+                <Link to={cta.secondary.to} className="btn btn-ghost">{cta.secondary.label}</Link>
+              </>
+            ) : (
+              <>
+                <Link to="/signup" className="btn btn-primary">Book your first ride</Link>
+                <Link to="/signup?role=driver" className="btn btn-ghost">Drive with SheRides</Link>
+              </>
+            )}
           </div>
         </div>
       </section>

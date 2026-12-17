@@ -23,6 +23,11 @@ function RequireRole({ role, children }) {
   return getSession()?.role === role ? children : <Navigate to="/signin" replace />;
 }
 
+function GuestOnly({ children }) {
+  const home = ROLE_HOME[getSession()?.role];
+  return home ? <Navigate to={home} replace /> : children;
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary full>
@@ -30,8 +35,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/faq" element={<FaqPublic />} />
-        <Route path="/signin" element={<SignIn />} />
-        <Route path="/signup" element={<GetStarted />} />
+        <Route path="/signin" element={<GuestOnly><SignIn /></GuestOnly>} />
+        <Route path="/signup" element={<GuestOnly><GetStarted /></GuestOnly>} />
         {AREAS.map((a) => (
           <Route key={a.base} path={a.base} element={<RequireRole role={a.role}><Shell key={a.base} {...a} /></RequireRole>}>
             {a.menu.map(({ to, Page }) => (to ? <Route key={to} path={to} element={<Page />} /> : <Route key="index" index element={<Page />} />))}
