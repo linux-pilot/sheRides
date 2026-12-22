@@ -1,6 +1,6 @@
-// Passenger accounts: own profile, contacts, places, wallet, notifications; admin list and block.
+// Accounts: own profile, contacts, places, wallet, notifications; admin list and block.
 //   PUT    /me                       passenger          { name?, phone?, preferences? };  driver { phone? }
-//   DELETE /me           { password } passenger         delete her account (personal details wiped, trip records kept)
+//   DELETE /me           { password } passenger|driver  delete her account (personal details wiped, trip records kept)
 //   POST   /me/contacts              passenger          { name, relation, phone, email }  (max 5)
 //   DELETE /me/contacts/:cid         passenger
 //   POST   /me/addresses             passenger          { label, address, lat, lng }      (max 10)
@@ -14,11 +14,12 @@
 //   PUT    /admin/users/:id          admin              { status: active|blocked }; blocking cancels a ride not yet started
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
-import { ACCOUNT_MODEL, ACCOUNT_STATUS, Notification, Payment, Ride, SosAlert, User } from '../models.js';
+import { ACCOUNT_MODEL, ACCOUNT_STATUS, Complaint, Notification, OWNER_FIELD, Payment, Ride, SosAlert, User } from '../models.js';
 import { FIELD, HttpError, idParam, POINT, required, requireRole, validate } from '../middleware.js';
 import { inr, notifyUser } from '../notify.js';
 import { releaseBookedRide } from './rides.js';
 import { takeAttempt } from './auth.js';
+import { removeUpload } from '../uploads.js';
 import { ACTIVE_STATUSES } from '../rideRules.js';
 
 const router = Router();
@@ -39,26 +40,56 @@ router.put('/me', requireRole('passenger', 'driver', { blockedOk: true }), async
   res.json({ role: req.auth.role, user: doc });
 });
 
-// Rides, payments, SOS alerts and complaints still point at her, and drivers and the control room need them, so the row
-// stays without anything that identifies her. Her email is freed, so she can register again later. Not for a blocked
-// passenger, who could otherwise sign up again at once.
-router.delete('/me', passenger, async (req, res) => {
-  const { id } = req.auth;
+// Deleting an account. Rides, payments, SOS alerts and complaints still point at her and are needed by the other side and
+// the control room, so the row stays without anything that identifies her. Her email (and plate) are freed, so she can
+// register again. Not for a blocked account, which could otherwise sign up again at once.
+const WIPE = {
+  passenger: () => ({
+    $set: { name: 'Deleted user', emergencyContacts: [], savedAddresses: [], preferences: { shareTrips: false, emailUpdates: false } },
+    $unset: { profilePhoto: '' },
+  }),
+  driver: (id) => ({
+    // The plate is unique and shown with her past trips: a reference number from her id takes its place.
+    $set: {
+      name: 'Deleted driver', licenseNumber: '', vehicleModel: '—', vehiclePlate: `REF ${parseInt(id.slice(-8), 16)}`,
+      documents: [], availability: 'offline', verificationStatus: 'rejected',
+    },
+    $unset: { licensePhoto: '', location: '', locationAt: '' },
+  }),
+};
+const DRIVER_WAIT_MS = 24 * 60 * 60_000;
+
+// A driver must not vanish before a passenger can report her: she waits 24 hours after her last trip, and until every
+// SOS and complaint on her trips is closed. The refusal does not say which, so it never reveals that she was reported.
+async function assertDriverMayLeave(id) {
+  const since = { $gte: new Date(Date.now() - DRIVER_WAIT_MS) };
+  if (await Ride.exists({ driver: id, $or: [{ endTime: since }, { 'cancel.at': since }] })) {
+    throw new HttpError(409, 'You can delete your account 24 hours after your last trip');
+  }
+  const rides = await Ride.find({ driver: id }).distinct('_id');
+  if (await SosAlert.exists({ driver: id, status: 'active' }) || await Complaint.exists({ ride: { $in: rides }, status: { $ne: 'resolved' } })) {
+    throw new HttpError(409, 'Your account cannot be deleted right now. Please raise a ticket in Support');
+  }
+}
+
+router.delete('/me', requireRole('passenger', 'driver'), async (req, res) => {
+  const { id, role } = req.auth;
+  const Account = ACCOUNT_MODEL[role];
   const { password } = validate(req.body, { password: { required: true, max: 72 } });
   takeAttempt(`delete:${id}`); // a stolen session must not be able to guess the password
-  const user = await User.findById(id).select('+password');
+  const account = await Account.findById(id).select('+password');
   // 403, not 401: the site signs out on 401.
-  if (!(await bcrypt.compare(password, user.password))) throw new HttpError(403, 'Wrong password');
-  if (await Ride.exists({ user: id, status: { $in: ACTIVE_STATUSES } })) throw new HttpError(409, 'Finish or cancel your current ride first');
-  if (await SosAlert.exists({ user: id, status: 'active' })) throw new HttpError(409, 'You have an active SOS. Close it first');
-  await User.updateOne({ _id: id }, {
-    $set: {
-      name: 'Deleted user', email: `deleted-${id}@sherides.test`, phone: '', password: '-', walletBalance: 0,
-      emergencyContacts: [], savedAddresses: [], preferences: { shareTrips: false, emailUpdates: false }, deletedAt: new Date(),
-    },
-    $unset: { profilePhoto: '' },
+  if (!(await bcrypt.compare(password, account.password))) throw new HttpError(403, 'Wrong password');
+  if (await Ride.exists({ [OWNER_FIELD[role]]: id, status: { $in: ACTIVE_STATUSES } })) throw new HttpError(409, 'Finish or cancel your current ride first');
+  if (role === 'driver') await assertDriverMayLeave(id);
+  else if (await SosAlert.exists({ user: id, status: 'active' })) throw new HttpError(409, 'You have an active SOS. Close it first');
+
+  const { $set, $unset } = WIPE[role](id);
+  await Account.updateOne({ _id: id }, {
+    $set: { ...$set, email: `deleted-${id}@sherides.test`, phone: '', password: '-', walletBalance: 0, deletedAt: new Date() }, $unset,
   });
-  await Notification.deleteMany({ user: id });
+  if (role === 'driver') await Promise.all(account.documents.map((d) => removeUpload(d.path)));
+  else await Notification.deleteMany({ user: id });
   res.json({ ok: true });
 });
 

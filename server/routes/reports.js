@@ -268,7 +268,7 @@ async function buildReport(query) {
   }
 
   const [allDrivers, allPassengers, rawRides, rawSos, rawComplaints, rawPayments] = await Promise.all([
-    Driver.find().select('name email phone vehicleModel vehiclePlate licenseNumber verificationStatus availability rating status walletBalance createdAt').sort({ name: 1 }).lean(),
+    Driver.find({ deletedAt: null }).select('name email phone vehicleModel vehiclePlate licenseNumber verificationStatus availability rating status walletBalance createdAt').sort({ name: 1 }).lean(),
     User.find({ deletedAt: null }).select('name email phone status walletBalance emergencyContacts savedAddresses createdAt').sort({ name: 1 }).lean(),
     Ride.find(rideMatch).select('-route')
       .populate('user', 'name email phone status')

@@ -91,7 +91,7 @@ export const FAQ_SECTIONS = [
     category: 'Privacy',
     items: [
       { q: 'Who can see my data?', a: 'Your driver sees your name, pickup and drop, but not your phone number. Your emergency contacts see what is in the trip and SOS emails. Our admin team can see account and ride details.' },
-      { q: 'How do I delete my account?', a: 'Passengers: open Settings and choose Delete account. Your personal details are removed; past trips, chats and support tickets stay on record without your name. Drivers: raise a ticket in Support.' },
+      { q: 'How do I delete my account?', a: 'Passengers: open Settings. Drivers: open Profile & KYC, from 24 hours after your last trip. Choose Delete account and enter your password. Your personal details are removed; past trips, chats and support tickets stay on record without your name.' },
     ],
   },
 ];

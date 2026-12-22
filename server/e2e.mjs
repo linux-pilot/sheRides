@@ -9,7 +9,8 @@ import ExcelJS from 'exceljs';
 
 const API = process.env.E2E_API || 'http://server:5000';
 const MAILPIT = process.env.MAILPIT || 'http://mailpit:8025';
-// Ask the server itself: this script never touches Mongo, so its own MONGO_URL says nothing about where data lands.
+// Ask the server itself: its database is where the data lands. (One check in section 5 writes to Mongo directly, and only
+// after confirming that its own MONGO_URL names this same database.)
 const { dbName } = await fetch(`${API}/health`).then((r) => r.json()).catch(() => ({}));
 if (!/^sherides_(qa|e2e)$/.test(dbName || '')) {
   console.error(`Refusing to run: the API at ${API} uses database "${dbName ?? 'unknown'}", not a qa/e2e one.`);
@@ -193,7 +194,7 @@ async function section1() {
   const P = 'passenger', D = 'driver', A = 'admin', S = 'support';
   const id = BAD_ID;
   const MATRIX = [
-    ['GET', '/me', [P, D, A, S]], ['PUT', '/me', [P, D]], ['DELETE', '/me', [P]], ['POST', '/me/contacts', [P]], ['DELETE', `/me/contacts/${id}`, [P]],
+    ['GET', '/me', [P, D, A, S]], ['PUT', '/me', [P, D]], ['DELETE', '/me', [P, D]], ['POST', '/me/contacts', [P]], ['DELETE', `/me/contacts/${id}`, [P]],
     ['POST', '/me/addresses', [P]], ['DELETE', `/me/addresses/${id}`, [P]], ['GET', '/me/stats', [P]], ['GET', '/wallet', [P]],
     ['POST', '/wallet', [P]], ['GET', '/notifications', [P]], ['PUT', '/notifications/read', [P]],
     ['GET', '/admin/drivers', [A]], ['PUT', `/admin/drivers/${id}`, [A]], ['GET', '/admin/users', [A]], ['PUT', `/admin/users/${id}`, [A]],
@@ -870,6 +871,42 @@ async function section5() {
   const guess = await newPassenger();
   for (let i = 0; i < 10; i++) await api('DELETE', '/me', { token: guess.token, body: { password: 'wrong-password' } });
   is('10 wrong passwords → deletion locked (429)', await api('DELETE', '/me', { token: guess.token, body: { password: PW } }), 429);
+
+  // Driver deletes her account: only 24 h after her last trip and with no open SOS or complaint
+  const dd = await newDriver(); const dp = await newPassenger(); await topUp(dp);
+  const removeD = (password = PW) => api('DELETE', '/me', { token: dd.token, body: { password } });
+  const ddDoc = paths(await upload(dd.token, 'Vehicle RC')).at(-1);
+  const ddRide = (await book(dp)).body;
+  await api('POST', `/driver/rides/${ddRide._id}/accept`, { token: dd.token });
+  is('driver delete with wrong password → 403', await removeD('wrong-password'), 403);
+  is('driver delete during a ride → 409', await removeD(), 409);
+  await api('POST', `/rides/${ddRide._id}/start`, { token: dd.token, body: { otp: ddRide.otp } });
+  for (const s of ['en_route', 'arrived', 'completed']) await api('POST', `/rides/${ddRide._id}/status`, { token: dd.token, body: { status: s } });
+  r = await removeD();
+  check('driver delete right after a trip → 409, 24 hours', r.status === 409 && /24 hours/.test(r.body.error), r.body);
+  const { default: mongoose } = await import('mongoose');
+  await mongoose.connect(process.env.MONGO_URL, { autoCreate: false, autoIndex: false });
+  if (mongoose.connection.name !== dbName) throw new Error(`MONGO_URL is "${mongoose.connection.name}", not "${dbName}": refusing to write`);
+  // Move the trip two days back
+  await mongoose.connection.collection('rides').updateOne({ _id: new mongoose.Types.ObjectId(ddRide._id) }, { $set: { endTime: new Date(Date.now() - 2 * 86400000) } });
+  const ddCmp = (await api('POST', '/complaints', { token: dp.token, body: { ride: ddRide._id, description: 'Drove too fast' } })).body;
+  r = await removeD();
+  check('driver delete with an open complaint → 409, without saying so', r.status === 409 && !/complaint|SOS/i.test(r.body.error), r.body);
+  await api('PUT', `/admin/complaints/${ddCmp._id}`, { token: a, body: { status: 'resolved', resolutionNotes: 'Spoke to her' } });
+  const wsDD = live(dd.token); await wsDD.opened;
+  is('driver delete → 200', await removeD(), 200);
+  is('deleted driver: session refused → 401', await api('GET', '/me', { token: dd.token }), 401);
+  is('deleted driver: sign-in → 401', await api('POST', '/auth/login/driver', { body: { email: dd.email, password: PW } }), 401);
+  is('deleted driver: document file is gone', await api('GET', `/files/${ddDoc}`, { token: a }), 404);
+  wsDD.send('driver:location', { lat: 23.03, lng: 72.55 }); await sleep(300);
+  const ddRow = await mongoose.connection.collection('drivers').findOne({ _id: new mongoose.Types.ObjectId(dd.id) });
+  check('deleted driver: nothing identifying is left', !JSON.stringify(ddRow).includes(dd.email) && ddRow.vehiclePlate.startsWith('REF ') && ddRow.phone === '' && ddRow.licenseNumber === '' && !ddRow.licensePhoto && !ddRow.location && ddRow.documents.length === 0, ddRow);
+  await mongoose.disconnect(); wsDD.close();
+  check('deleted driver gone from the admin list', !(await api('GET', '/admin/drivers', { token: a })).body.some((x) => x._id === dd.id));
+  r = await api('GET', '/rides', { token: dp.token });
+  check('passenger keeps the trip, without the driver\'s name or plate', r.body[0]?.driver?.name === 'Deleted driver' && !JSON.stringify(r.body).includes(dd.plate), r.body[0]);
+  is('admin report still loads', await api('GET', '/admin/reports/data', { token: a }), 200);
+  is('her email and plate can register again', await api('POST', '/auth/register/driver', { body: { name: 'New Start', email: dd.email, phone: '+91 97245 83016', password: PW, gender: 'female', licenseNumber: 'GJ01 20200012345', vehicleModel: 'Maruti Swift', vehiclePlate: dd.plate } }), 201);
 
   // Blocked driver: same rule as passengers — offline, no sign-in, no new rides
   const bd = await newDriver();

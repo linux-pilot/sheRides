@@ -5,6 +5,7 @@ import { liveCar, MapView, tripMarkers } from '../components/MapView.jsx';
 import { Messages } from '../components/Chat.jsx';
 import { SupportTickets } from '../components/Tickets.jsx';
 import { FaqPage } from '../components/Faq.jsx';
+import { DeleteAccount } from '../components/DeleteAccount.jsx';
 import { liveSend, openFile, request, uploadDocument, useAction, useApi, useLive } from '../api.js';
 import {
   KYC_TYPES, MONITORED, NEXT_STATUS, PAST, RIDE_STATES, STATE_LABEL, TIER_NAME, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError,
@@ -381,6 +382,7 @@ function Profile() {
           </form>
         </Card>
       </div>
+      <DeleteAccount balance={user.walletBalance} removes="name, phone, email, licence, car details and uploaded documents" />
     </>
   );
 }

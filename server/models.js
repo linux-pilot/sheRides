@@ -75,6 +75,7 @@ export const Driver = model('Driver', new Schema({
   documents: [{ type: { type: String, enum: DOC_TYPES }, path: String, status: { type: String, enum: REVIEW_STATUS, default: 'pending' } }],
   location: point,
   locationAt: Date, // when `location` was received
+  deletedAt: Date, // as for users: personal details and documents are wiped, the row stays for trip and safety records
 }, accountOpts), 'drivers');
 
 // Beyond the report's columns: `tier` (fare tier booked), `km`, `otpAttempts` (brute-force cap)

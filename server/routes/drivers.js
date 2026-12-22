@@ -100,7 +100,7 @@ router.get('/files/:name', requireRole('driver', 'admin'), async (req, res) => {
 
 router.get('/admin/drivers', admin, async (req, res) => {
   const { status = 'pending' } = validate(req.query, { status: { oneOf: [...REVIEW_STATUS, 'all'] } });
-  res.json(await Driver.find(status === 'all' ? {} : { verificationStatus: status }).sort({ createdAt: -1 }).limit(200));
+  res.json(await Driver.find({ deletedAt: null, ...(status === 'all' ? {} : { verificationStatus: status }) }).sort({ createdAt: -1 }).limit(200));
 });
 
 // Approving the driver approves every document on file (including ones rejected earlier), so the account and its

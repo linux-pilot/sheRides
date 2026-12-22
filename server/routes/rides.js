@@ -340,7 +340,8 @@ router.post('/admin/rides/:id/cancel', admin, async (req, res) => {
 export async function driverLocation(auth, data) {
   if (auth.role !== 'driver') throw new HttpError(403, 'Only drivers send location');
   const loc = validate(data, POINT);
-  await Driver.updateOne({ _id: auth.id }, { location: loc, locationAt: new Date() });
+  // A socket opened before she deleted her account must not store her position again.
+  await Driver.updateOne({ _id: auth.id, deletedAt: null }, { location: loc, locationAt: new Date() });
   const ride = await Ride.findOne({ driver: auth.id, status: { $in: DRIVER_BUSY_STATUSES } });
   if (!ride) return;
 
