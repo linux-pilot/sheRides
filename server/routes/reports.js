@@ -269,7 +269,7 @@ async function buildReport(query) {
 
   const [allDrivers, allPassengers, rawRides, rawSos, rawComplaints, rawPayments] = await Promise.all([
     Driver.find().select('name email phone vehicleModel vehiclePlate licenseNumber verificationStatus availability rating status walletBalance createdAt').sort({ name: 1 }).lean(),
-    User.find().select('name email phone status walletBalance emergencyContacts savedAddresses createdAt').sort({ name: 1 }).lean(),
+    User.find({ deletedAt: null }).select('name email phone status walletBalance emergencyContacts savedAddresses createdAt').sort({ name: 1 }).lean(),
     Ride.find(rideMatch).select('-route')
       .populate('user', 'name email phone status')
       .populate('driver', 'name email phone vehicleModel vehiclePlate verificationStatus status rating')
@@ -1009,7 +1009,7 @@ router.get('/admin/reports', admin, async (req, res) => {
     Ride.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
     SosAlert.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
     Rating.aggregate([{ $match: { ratedBy: 'passenger' } }, { $group: { _id: null, avg: { $avg: '$stars' } } }]),
-    User.countDocuments(), Driver.countDocuments({ verificationStatus: 'approved' }),
+    User.countDocuments({ deletedAt: null }), Driver.countDocuments({ verificationStatus: 'approved' }),
     Driver.countDocuments({ verificationStatus: 'pending' }), Complaint.countDocuments({ status: { $ne: 'resolved' } }),
   ]);
   const count = (rows, k) => rows.find((r) => r._id === k)?.n || 0;

@@ -37,7 +37,7 @@ const MAX_FAILS = 10;
 const MAX_ACCOUNT_FAILS = 100;
 const FAIL_WINDOW_MS = 15 * 60_000;
 const attempts = new Map(); // "role:email|ip" or "role:email" → { n, until }
-function takeAttempt(key, max) {
+export function takeAttempt(key, max = MAX_FAILS) {
   const now = Date.now();
   let a = attempts.get(key);
   if (!a || a.until <= now) {
@@ -70,7 +70,7 @@ router.post('/auth/login/:role', async (req, res) => {
   });
 
   const key = `${role}:${email}|${req.ip}`;
-  takeAttempt(key, MAX_FAILS);
+  takeAttempt(key);
   const accountWide = takeAttempt(`${role}:${email}`, MAX_ACCOUNT_FAILS);
   const account = await ACCOUNT_MODEL[role].findOne({ email }).select('+password');
   const ok = await bcrypt.compare(password, account?.password || DUMMY_HASH);

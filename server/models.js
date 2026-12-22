@@ -46,6 +46,7 @@ export const User = model('User', new Schema({
     shareTrips: { type: Boolean, default: true },
     emailUpdates: { type: Boolean, default: true },
   },
+  deletedAt: Date, // she deleted her account: personal details are wiped, the row stays for trip and safety records
 }, accountOpts), 'users');
 
 // One spelling per plate so the unique index catches "GJ01MX4821" vs "gj 01 mx 4821":

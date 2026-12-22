@@ -1,5 +1,6 @@
 // Passenger accounts: own profile, contacts, places, wallet, notifications; admin list and block.
 //   PUT    /me                       passenger          { name?, phone?, preferences? };  driver { phone? }
+//   DELETE /me           { password } passenger         delete her account (personal details wiped, trip records kept)
 //   POST   /me/contacts              passenger          { name, relation, phone, email }  (max 5)
 //   DELETE /me/contacts/:cid         passenger
 //   POST   /me/addresses             passenger          { label, address, lat, lng }      (max 10)
@@ -12,10 +13,13 @@
 //   GET    /admin/users              admin              passengers + completed ride counts
 //   PUT    /admin/users/:id          admin              { status: active|blocked }; blocking cancels a ride not yet started
 import { Router } from 'express';
+import bcrypt from 'bcrypt';
 import { ACCOUNT_MODEL, ACCOUNT_STATUS, Notification, Payment, Ride, SosAlert, User } from '../models.js';
 import { FIELD, HttpError, idParam, POINT, required, requireRole, validate } from '../middleware.js';
 import { inr, notifyUser } from '../notify.js';
 import { releaseBookedRide } from './rides.js';
+import { takeAttempt } from './auth.js';
+import { ACTIVE_STATUSES } from '../rideRules.js';
 
 const router = Router();
 const passenger = requireRole('passenger');
@@ -33,6 +37,29 @@ router.put('/me', requireRole('passenger', 'driver', { blockedOk: true }), async
   }
   const doc = await ACCOUNT_MODEL[req.auth.role].findByIdAndUpdate(req.auth.id, { $set: update }, { new: true, runValidators: true });
   res.json({ role: req.auth.role, user: doc });
+});
+
+// Rides, payments, SOS alerts and complaints still point at her, and drivers and the control room need them, so the row
+// stays without anything that identifies her. Her email is freed, so she can register again later. Not for a blocked
+// passenger, who could otherwise sign up again at once.
+router.delete('/me', passenger, async (req, res) => {
+  const { id } = req.auth;
+  const { password } = validate(req.body, { password: { required: true, max: 72 } });
+  takeAttempt(`delete:${id}`); // a stolen session must not be able to guess the password
+  const user = await User.findById(id).select('+password');
+  // 403, not 401: the site signs out on 401.
+  if (!(await bcrypt.compare(password, user.password))) throw new HttpError(403, 'Wrong password');
+  if (await Ride.exists({ user: id, status: { $in: ACTIVE_STATUSES } })) throw new HttpError(409, 'Finish or cancel your current ride first');
+  if (await SosAlert.exists({ user: id, status: 'active' })) throw new HttpError(409, 'You have an active SOS. Close it first');
+  await User.updateOne({ _id: id }, {
+    $set: {
+      name: 'Deleted user', email: `deleted-${id}@sherides.test`, phone: '', password: '-', walletBalance: 0,
+      emergencyContacts: [], savedAddresses: [], preferences: { shareTrips: false, emailUpdates: false }, deletedAt: new Date(),
+    },
+    $unset: { profilePhoto: '' },
+  });
+  await Notification.deleteMany({ user: id });
+  res.json({ ok: true });
 });
 
 router.post('/me/contacts', passenger, async (req, res) => {
@@ -113,7 +140,7 @@ router.put('/notifications/read', passenger, async (req, res) => {
 });
 
 router.get('/admin/users', admin, async (req, res) => {
-  const users = await User.find().select('name email phone status walletBalance createdAt').sort({ createdAt: -1 }).limit(500).lean();
+  const users = await User.find({ deletedAt: null }).select('name email phone status walletBalance createdAt').sort({ createdAt: -1 }).limit(500).lean();
   const counts = await Ride.aggregate([{ $match: { status: 'completed' } }, { $group: { _id: '$user', n: { $sum: 1 } } }]);
   const byUser = new Map(counts.map((c) => [String(c._id), c.n]));
   res.json(users.map((u) => ({ ...u, rides: byUser.get(String(u._id)) || 0 })));

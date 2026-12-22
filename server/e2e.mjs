@@ -193,7 +193,7 @@ async function section1() {
   const P = 'passenger', D = 'driver', A = 'admin', S = 'support';
   const id = BAD_ID;
   const MATRIX = [
-    ['GET', '/me', [P, D, A, S]], ['PUT', '/me', [P, D]], ['POST', '/me/contacts', [P]], ['DELETE', `/me/contacts/${id}`, [P]],
+    ['GET', '/me', [P, D, A, S]], ['PUT', '/me', [P, D]], ['DELETE', '/me', [P]], ['POST', '/me/contacts', [P]], ['DELETE', `/me/contacts/${id}`, [P]],
     ['POST', '/me/addresses', [P]], ['DELETE', `/me/addresses/${id}`, [P]], ['GET', '/me/stats', [P]], ['GET', '/wallet', [P]],
     ['POST', '/wallet', [P]], ['GET', '/notifications', [P]], ['PUT', '/notifications/read', [P]],
     ['GET', '/admin/drivers', [A]], ['PUT', `/admin/drivers/${id}`, [A]], ['GET', '/admin/users', [A]], ['PUT', `/admin/users/${id}`, [A]],
@@ -840,6 +840,36 @@ async function section5() {
   is('blocked passenger can still raise SOS (safety first)', r, 201);
   await api('POST', `/sos/${r.body._id}/resolve`, { token: a });
   await api('PUT', `/admin/users/${p.id}`, { token: a, body: { status: 'active' } });
+
+  // Passenger deletes her account: personal details go, trip records stay, her email can be used again
+  const del = await newPassenger(); await topUp(del);
+  const delDrv = await newDriver();
+  await api('POST', '/me/contacts', { token: del.token, body: { name: 'Kin', relation: 'Mother', phone: '+91 94267 38105', email: `dk_${uniq()}@qa.test` } });
+  const remove = (password) => api('DELETE', '/me', { token: del.token, body: { password } });
+  const delRide = (await book(del)).body;
+  is('delete account without password → 400', await api('DELETE', '/me', { token: del.token, body: {} }), 400);
+  is('delete account with wrong password → 403', await remove('wrong-password'), 403);
+  is('delete account during a ride → 409', await remove(PW), 409);
+  await api('POST', `/driver/rides/${delRide._id}/accept`, { token: delDrv.token });
+  await api('POST', `/rides/${delRide._id}/start`, { token: delDrv.token, body: { otp: delRide.otp } });
+  for (const s of ['en_route', 'arrived', 'completed']) await api('POST', `/rides/${delRide._id}/status`, { token: delDrv.token, body: { status: s } });
+  const delSos = (await api('POST', '/sos', { token: del.token, body: {} })).body;
+  is('delete account during an SOS → 409', await remove(PW), 409);
+  await api('POST', `/sos/${delSos._id}/resolve`, { token: del.token });
+  is('delete account → 200', await remove(PW), 200);
+  is('deleted account: session refused → 401', await api('GET', '/me', { token: del.token }), 401);
+  is('deleted account: SOS route refused too → 401', await api('POST', '/sos', { token: del.token, body: {} }), 401);
+  is('deleted account: sign-in → 401', await api('POST', '/auth/login/passenger', { body: { email: del.email, password: PW } }), 401);
+  check('deleted account gone from the admin list', !(await api('GET', '/admin/users', { token: a })).body.some((u) => u._id === del.id));
+  r = await api('GET', '/rides', { token: delDrv.token });
+  check('driver keeps the trip, without her name', r.body.find((x) => x._id === delRide._id)?.user?.name === 'Deleted user', r.body[0]);
+  r = await api('GET', `/admin/reports/data?driverId=${delDrv.id}`, { token: a });
+  check('report keeps the trip, without her email or phone', r.body.rides?.length === 1 && !JSON.stringify(r.body).includes(del.email) && !r.body.rides[0].user.phone, r.body.rides?.[0]);
+  is('admin SOS list still loads', await api('GET', '/admin/sos', { token: a }), 200);
+  is('her email can register again', await api('POST', '/auth/register/passenger', { body: { name: 'New Start', email: del.email, phone: '+91 98250 41736', password: PW, gender: 'female' } }), 201);
+  const guess = await newPassenger();
+  for (let i = 0; i < 10; i++) await api('DELETE', '/me', { token: guess.token, body: { password: 'wrong-password' } });
+  is('10 wrong passwords → deletion locked (429)', await api('DELETE', '/me', { token: guess.token, body: { password: PW } }), 429);
 
   // Blocked driver: same rule as passengers — offline, no sign-in, no new rides
   const bd = await newDriver();

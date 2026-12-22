@@ -41,8 +41,8 @@ export function requireRole(...args) {
   const { blockedOk = false } = typeof args.at(-1) === 'object' ? args.pop() : {};
   return async (req, res, next) => {
     req.auth = authorize(req.headers.authorization, args);
-    const account = await ACCOUNT_MODEL[req.auth.role].findById(req.auth.id).select('status').lean();
-    if (!account) throw new HttpError(401, 'Account no longer exists');
+    const account = await ACCOUNT_MODEL[req.auth.role].findById(req.auth.id).select('status deletedAt').lean();
+    if (!account || account.deletedAt) throw new HttpError(401, 'Account no longer exists');
     if (account.status === 'blocked' && !blockedOk) throw new HttpError(403, BLOCKED_MESSAGE);
     next();
   };

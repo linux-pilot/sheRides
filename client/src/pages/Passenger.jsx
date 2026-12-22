@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Badge, Card, Empty, fmtDate, Icon, inr, PageHead, Stars, StarInput, Stat, Toggle } from '../components/ui.jsx';
 import { liveCar, MapView, tripMarkers } from '../components/MapView.jsx';
 import { Messages } from '../components/Chat.jsx';
 import { SupportTickets } from '../components/Tickets.jsx';
 import { FaqPage } from '../components/Faq.jsx';
-import { localEmit, request, setSessionName, useAction, useApi, useLive } from '../api.js';
+import { localEmit, request, setSessionName, signOut, useAction, useApi, useLive } from '../api.js';
 import { MAX_CONTACTS, MAX_PLACES, OTP_PENDING, NAME_INPUT, PHONE_INPUT, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
 
 const RIDE_EVENTS = ['ride:update'];
@@ -658,7 +658,39 @@ function Settings() {
           </ul>
         )}
       </Card>
+      {me.data && <DeleteAccount balance={me.data.user.walletBalance} />}
     </>
+  );
+}
+
+function DeleteAccount({ balance }) {
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const { run, busy, msg } = useAction();
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!(await run(() => request('/me', { method: 'DELETE', body: { password } })))) return;
+    alert('Your account has been deleted.');
+    signOut();
+    nav('/', { replace: true });
+  };
+  return (
+    <Card title="Delete account" style={{ marginTop: '1.1rem' }}>
+      <p className="muted">This removes your name, phone, email, emergency contacts, saved places and notifications. Past trips, chats and support tickets stay on record without your name. You cannot undo this.</p>
+      {balance > 0 && <p><strong>You will lose the {inr(balance)} in your wallet.</strong></p>}
+      {!open ? <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>Delete my account</button> : (
+        <form onSubmit={submit}>
+          {msg.error && <div className="error" role="alert">{msg.error}</div>}
+          <div className="field"><label htmlFor="del">Enter your password to confirm</label>
+            <input id="del" type="password" required maxLength={72} autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+          <div className="row wrap">
+            <button className="btn btn-sos" disabled={busy || !password}>{busy ? 'Deleting…' : 'Delete permanently'}</button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => { setOpen(false); setPassword(''); }}>Keep my account</button>
+          </div>
+        </form>
+      )}
+    </Card>
   );
 }
 
