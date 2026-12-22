@@ -29,7 +29,12 @@ export const LICENCE = 'Driving licence';
 export const KYC_TYPES = [LICENCE, 'Vehicle RC', 'Aadhaar (KYC)', 'Insurance'];
 export const MAX_CONTACTS = 5;
 export const MAX_PLACES = 10;
-export const PHONE_PATTERN = '[0-9+ ]{10,15}';
+// Same rules as the server (middleware.js FIELD): letters only in names; Indian mobile numbers, with or without +91.
+export const NAME_INPUT = { pattern: "\\p{L}[\\p{L}\\p{M}.'’ \\-]+", title: 'Letters only', maxLength: 80 };
+export const PHONE_INPUT = {
+  type: 'tel', pattern: '(\\+91 ?|0)?[789][0-9]{4} ?[0-9]{5}', title: '10-digit Indian mobile number starting with 7, 8 or 9',
+  placeholder: '98765 43210',
+};
 
 // KYC uploads: same limits the server enforces (it re-checks by file content).
 export const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.pdf';

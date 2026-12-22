@@ -48,10 +48,10 @@ export const User = model('User', new Schema({
   },
 }, accountOpts), 'users');
 
-// One spelling per plate so the unique index catches "KA01MX4821" vs "ka 01 mx 4821":
-// uppercase, spaces only between letter/digit groups → "KA 01 MX 4821".
+// One spelling per plate so the unique index catches "GJ01MX4821" vs "gj 01 mx 4821":
+// uppercase, spaces only between letter/digit groups → "GJ 01 MX 4821".
 export const canonicalPlate = (v) => (typeof v === 'string'
-  ? v.replace(/\s+/g, '').toUpperCase().replace(/([A-Z])(?=\d)/g, '$1 ').replace(/(\d)(?=[A-Z])/g, '$1 ')
+  ? v.replace(/[\s-]+/g, '').toUpperCase().replace(/([A-Z])(?=\d)/g, '$1 ').replace(/(\d)(?=[A-Z])/g, '$1 ')
   : v);
 
 export const LICENCE = 'Driving licence';
@@ -73,6 +73,7 @@ export const Driver = model('Driver', new Schema({
   status: { type: String, enum: ACCOUNT_STATUS, default: 'active' }, // beyond the report: admin block, as for users
   documents: [{ type: { type: String, enum: DOC_TYPES }, path: String, status: { type: String, enum: REVIEW_STATUS, default: 'pending' } }],
   location: point,
+  locationAt: Date, // when `location` was received
 }, accountOpts), 'drivers');
 
 // Beyond the report's columns: `tier` (fare tier booked), `km`, `otpAttempts` (brute-force cap)
@@ -92,6 +93,8 @@ const rideSchema = new Schema({
   declinedBy: { type: [ref('Driver')], select: false },
   acceptedAt: Date, // for the passenger's average wait
   deviated: { type: Boolean, default: false }, // driver currently more than DEVIATION_M off the planned route
+  wasDeviated: { type: Boolean, default: false }, // went off route at least once: kept after the trip, for reports
+  gpsLost: { type: Boolean, default: false }, // started, but no driver position for GPS_LOST_MS
   status: { type: String, enum: RIDE_STATUS, default: 'requested', index: true },
   startTime: Date,
   endTime: Date,
@@ -112,6 +115,7 @@ export const SosAlert = model('SosAlert', new Schema({
   status: { type: String, enum: ['active', 'resolved'], default: 'active' },
   triggeredAt: { type: Date, default: Date.now },
   resolvedAt: Date,
+  contactsEmailed: Boolean, // unset while sending; false = at least one contact was not emailed, or none are saved
 }, opts)
   // At most one active SOS per passenger and per driver (repeat taps return the same alert).
   .index({ user: 1, raisedBy: 1 }, { unique: true, partialFilterExpression: { status: 'active', raisedBy: 'passenger' } })

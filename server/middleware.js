@@ -1,7 +1,7 @@
 // The API boundary: who may call a route, input validation and the error format.
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
-import { ACCOUNT_MODEL } from './models.js';
+import { ACCOUNT_MODEL, canonicalPlate } from './models.js';
 
 const SECRET = process.env.JWT_SECRET;
 if (!SECRET || SECRET.length < 16) throw new Error('JWT_SECRET missing or too short — set it in .env');
@@ -56,9 +56,9 @@ export function idParam(value, what) {
 
 // Tiny schema check: returns cleaned values or throws 400 listing every problem. `path` prefixes field names
 // for nested objects ("pickup.lat is required").
-// rules: { field: { required, type: 'string'|'email'|'phone'|'number'|'integer'|'boolean', min, max, oneOf, pattern, range: [lo, hi] } }
+// rules: { field: { required, type: 'string'|'email'|'number'|'integer'|'boolean', min, max, oneOf, pattern, format, hint, range: [lo, hi] } }
+// `format` returns the value in its one stored spelling, or null if it is not valid; `hint` is the error shown.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const PHONE = /^[0-9+ ]{10,15}$/;
 export function validate(body, rules, path = '') {
   const out = {};
   const errors = [];
@@ -86,8 +86,8 @@ export function validate(body, rules, path = '') {
     if (r.min && v.length < r.min) errors.push(`${field} must be at least ${r.min} characters`);
     if (v.length > (r.max || 200)) errors.push(`${field} is too long`);
     if (r.type === 'email' && !EMAIL.test(v)) errors.push(`${field} must be a valid email`);
-    if (r.type === 'phone' && !PHONE.test(v)) errors.push(`${field} must be a valid phone number`);
-    if (r.pattern && !r.pattern.test(v)) errors.push(`${field} is invalid`);
+    if (r.format) v = r.format(v);
+    if (v === null || (r.pattern && !r.pattern.test(v))) errors.push(`${field} ${r.hint || 'is invalid'}`);
     if (r.oneOf && !r.oneOf.includes(v)) errors.push(`${field} must be one of: ${r.oneOf.join(', ')}`);
     out[key] = r.type === 'email' ? v.toLowerCase() : v;
   }
@@ -95,11 +95,22 @@ export function validate(body, rules, path = '') {
   return out;
 }
 
+// Indian formats, checked for shape only: nobody is called and no register is looked up.
+// "98765 43210", "+919876543210", "098765 43210" → "+91 98765 43210"; null for 12345…, 99999 99999 or a wrong length.
+export function indianMobile(v) {
+  const n = v.replace(/[\s-]/g, '').match(/^(?:\+?91|0)?([789]\d{9})$/)?.[1];
+  return n && !/(\d)\1{6}/.test(n) ? `+91 ${n.slice(0, 5)} ${n.slice(5)}` : null;
+}
+const STATE = '(?:AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TG|TN|TR|TS|UA|UK|UP|WB)';
+const PLATE = new RegExp(`^(?:${STATE} \\d{1,2} [A-Z]{1,3} \\d{4}|\\d{2} BH \\d{4} [A-Z]{1,2})$`);
+const LICENCE_NO = new RegExp(`^(${STATE}\\d{2})((?:19|20)\\d{2}\\d{7})$`);
 // Account fields shared by registration, sign-in, profile edits and emergency contacts.
 export const FIELD = {
-  name: { max: 80 },
+  name: { max: 80, pattern: /^\p{L}[\p{L}\p{M}.'’ -]+$/u, hint: 'must be a real name: letters only' },
   email: { type: 'email', max: 120 },
-  phone: { type: 'phone' },
+  phone: { format: indianMobile, hint: 'must be a 10-digit Indian mobile number starting with 7, 8 or 9' },
+  vehiclePlate: { format: canonicalPlate, pattern: PLATE, hint: 'must look like GJ 01 AB 1234' },
+  licenseNumber: { format: (v) => v.replace(/[\s-]/g, '').toUpperCase().match(LICENCE_NO)?.slice(1).join(' ') ?? null, hint: 'must look like GJ01 20190012345' },
 };
 export const required = (rule) => ({ ...rule, required: true });
 

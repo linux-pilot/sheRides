@@ -44,18 +44,18 @@ async function samplePdf(title) {
   return saveUpload({ buffer: Buffer.from(pdf, 'latin1') });
 }
 
-await M.Admin.create({ name: 'Admin', email: 'admin@sherides.test', password, phone: '+91 80000 00001' });
+await M.Admin.create({ name: 'Hetal Shah', email: 'admin@sherides.test', password, phone: '+91 79901 46285' });
 await M.SupportTeam.create([
-  { name: 'Asha', email: 'asha@sherides.test', password },
-  { name: 'Nisha', email: 'nisha@sherides.test', password },
-  { name: 'Rupa', email: 'rupa@sherides.test', password },
+  { name: 'Asha Mehta', email: 'asha@sherides.test', password },
+  { name: 'Nisha Trivedi', email: 'nisha@sherides.test', password },
+  { name: 'Rupa Solanki', email: 'rupa@sherides.test', password },
 ]);
 
 const ananya = await M.User.create({
-  name: 'Ananya Rao', email: 'ananya@sherides.test', password, phone: '+91 98450 12345', gender: 'female', walletBalance: 1240,
+  name: 'Ananya Rao', email: 'ananya@sherides.test', password, phone: '+91 98250 41736', gender: 'female', walletBalance: 1240,
   emergencyContacts: [
-    { name: 'Kavya Rao', relation: 'Sister', phone: '+91 98861 11122', email: 'kavya@sherides.test' },
-    { name: 'Sunita Rao', relation: 'Mother', phone: '+91 94480 33344', email: 'sunita@sherides.test' },
+    { name: 'Kavya Rao', relation: 'Sister', phone: '+91 98791 60542', email: 'kavya@sherides.test' },
+    { name: 'Sunita Rao', relation: 'Mother', phone: '+91 94267 38105', email: 'sunita@sherides.test' },
   ],
   savedAddresses: [
     { label: 'Home', address: 'CG Road, Navrangpura', lat: 23.0365, lng: 72.5611 },
@@ -63,28 +63,28 @@ const ananya = await M.User.create({
   ],
 });
 
-const driver = async (name, email, plate, vehicleModel, verificationStatus, docTypes) => {
+const driver = async (name, email, phone, licenseNumber, plate, vehicleModel, verificationStatus, docTypes) => {
   const documents = [];
   for (const type of docTypes) {
     documents.push({ type, path: await samplePdf(`${type} - ${name}`), status: verificationStatus === 'approved' ? 'approved' : 'pending' });
   }
   return {
-    name, email, password, phone: '+91 99000 ' + plate.slice(-5).replace(' ', '0'), licenseNumber: 'KA01' + plate.replace(/\D/g, '').padEnd(11, '0'),
+    name, email, password, phone, licenseNumber,
     vehicleModel, vehiclePlate: plate, verificationStatus,
     licensePhoto: documents.find((d) => d.type === M.LICENCE)?.path, documents,
   };
 };
 const ALL = M.DOC_TYPES.filter((t) => t !== 'Insurance');
 const [priya] = await M.Driver.create([
-  await driver('Priya Sharma', 'priya@sherides.test', 'KA 01 MX 4821', 'Maruti Swift', 'approved', ALL),
-  await driver('Neha Verma', 'neha@sherides.test', 'KA 03 AB 1290', 'Hyundai i20', 'pending', ALL),
-  await driver('Pooja Iyer', 'pooja@sherides.test', 'KA 05 MN 7781', 'Honda City', 'pending', [M.LICENCE, 'Vehicle RC']),
+  await driver('Priya Sharma', 'priya@sherides.test', '+91 97245 83016', 'GJ01 20150047263', 'GJ 01 MX 4821', 'Maruti Swift', 'approved', ALL),
+  await driver('Neha Verma', 'neha@sherides.test', '+91 90335 71648', 'GJ01 20180062915', 'GJ 01 KB 1290', 'Hyundai i20', 'pending', ALL),
+  await driver('Pooja Iyer', 'pooja@sherides.test', '+91 81288 54907', 'GJ27 20170031846', 'GJ 27 DN 7781', 'Honda City', 'pending', [M.LICENCE, 'Vehicle RC']),
   // No licence yet: shows that approval is blocked until one is uploaded.
-  await driver('Rekha Das', 'rekha@sherides.test', 'KA 51 ZZ 4410', 'Tata Tiago', 'pending', []),
+  await driver('Rekha Das', 'rekha@sherides.test', '+91 76008 23519', 'GJ18 20200019572', 'GJ 18 BH 4410', 'Tata Tiago', 'pending', []),
 ]);
 
-const sneha = await M.User.create({ name: 'Sneha Thomas', email: 'sneha@sherides.test', password, phone: '+91 98450 22222', gender: 'female', walletBalance: 600 });
-await M.User.create({ name: 'Farah Qureshi', email: 'farah@sherides.test', password, phone: '+91 98450 33333', gender: 'female', walletBalance: 0, status: 'blocked' });
+const sneha = await M.User.create({ name: 'Sneha Thomas', email: 'sneha@sherides.test', password, phone: '+91 99098 27463', gender: 'female', walletBalance: 600 });
+await M.User.create({ name: 'Farah Qureshi', email: 'farah@sherides.test', password, phone: '+91 87580 91324', gender: 'female', walletBalance: 0, status: 'blocked' });
 
 // Past trips so history, wallet, earnings, ratings and reports have something to show.
 const PLACES = {

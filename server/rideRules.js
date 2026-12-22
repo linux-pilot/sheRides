@@ -7,6 +7,7 @@ export const ACTIVE_STATUSES = RIDE_STATUS.filter((s) => !PAST_STATUSES.includes
 export const DRIVER_BUSY_STATUSES = ACTIVE_STATUSES.filter((s) => s !== 'requested');
 // Deviation is only meaningful while the passenger is on board and the car is moving.
 export const MONITORED_STATUSES = ['otp_verified', 'en_route'];
+export const ON_BOARD_STATUSES = [...MONITORED_STATUSES, 'arrived']; // the passenger is in the car
 // After OTP verification the driver moves the trip forward one step at a time.
 export const NEXT_STATUS = { otp_verified: 'en_route', en_route: 'arrived', arrived: 'completed' };
 export const statusLabel = (s) => s.replace(/_/g, ' ');
@@ -48,6 +49,10 @@ export function otpMatches(expected, given) {
 export const MAX_OTP_ATTEMPTS = 5;
 
 export const DEVIATION_M = 500;
+// A started ride whose driver sent no position for this long raises an alert: without GPS the route check is blind.
+export const GPS_LOST_MS = Number(process.env.GPS_LOST_SEC || 120) * 1000;
+// "Arrived" tapped further than this from the destination is reported.
+export const ARRIVED_MAX_KM = 1;
 // Metres from p to segment a→b (flat-earth projection, accurate to well under a metre at city scale).
 export function distanceToSegmentM(p, a, b) {
   const kx = 111320 * Math.cos((a.lat * Math.PI) / 180);
@@ -76,5 +81,6 @@ export function distanceToPathM(p, path) {
 export const SERVICE_AREA = { name: 'Ahmedabad', center: { lat: 23.0225, lng: 72.5714 }, radiusKm: 35 };
 export const TIME_ZONE = 'Asia/Kolkata';
 // 'YYYY-MM-DD' of a moment in the service area's time zone.
-export const localDate = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: TIME_ZONE });
+const YMD = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const localDate = (d) => YMD.format(new Date(d));
 export const insideServiceArea = (p) => distanceKm(SERVICE_AREA.center, p) <= SERVICE_AREA.radiusKm;

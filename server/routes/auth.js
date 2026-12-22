@@ -20,9 +20,9 @@ const base = {
   gender: { required: true, oneOf: ['female'] },
 };
 const driverFields = {
-  licenseNumber: { required: true, max: 30, pattern: /^[A-Za-z0-9 -]+$/ },
+  licenseNumber: required(FIELD.licenseNumber),
   vehicleModel: { required: true, max: 60 },
-  vehiclePlate: { required: true, max: 15, pattern: /^[A-Za-z0-9 ]+$/ },
+  vehiclePlate: required(FIELD.vehiclePlate),
 };
 
 // Failed sign-ins are counted per account AND client address (role + email + IP): after MAX_FAILS within FAIL_WINDOW_MS

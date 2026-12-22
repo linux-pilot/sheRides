@@ -17,6 +17,7 @@ services:
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
       - UPLOAD_DIR=/tmp/qa-uploads # seed.js wipes the upload folder: keep the dev server/uploads out of reach
+      - GPS_LOST_SEC=8 # 120 in real use; short so e2e.mjs can wait for the lost-GPS alert
     volumes:
       - ./server:/app
       - /app/node_modules

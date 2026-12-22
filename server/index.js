@@ -9,9 +9,10 @@ import authRoutes from './routes/auth.js';
 import accountRoutes from './routes/account.js';
 import driverRoutes from './routes/drivers.js';
 import reportRoutes from './routes/reports.js';
-import rideRoutes, { driverLocation } from './routes/rides.js';
+import rideRoutes, { checkLostGps, driverLocation } from './routes/rides.js';
 import safetyRoutes, { sosLocation } from './routes/safety.js';
 import supportRoutes from './routes/support.js';
+import { GPS_LOST_MS } from './rideRules.js';
 
 const { MONGO_URL, CLIENT_ORIGIN = 'http://localhost:3000', PORT = 5000 } = process.env;
 // Comma-separated: the site's own address plus e.g. http://192.168.1.67:3000 to test from a phone on the same Wi-Fi.
@@ -36,4 +37,5 @@ console.log('Mongo connected');
 
 const server = http.createServer(app);
 attachRealtime(server, { origins: ORIGINS, handlers: { 'driver:location': driverLocation, 'sos:location': sosLocation } });
+setInterval(checkLostGps, GPS_LOST_MS / 4);
 server.listen(PORT, () => console.log(`API + WebSocket listening on :${PORT}`));

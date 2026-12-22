@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Icon, Logo } from '../components/ui.jsx';
 import { FaqList } from '../components/Faq.jsx';
 import { login, register, ROLE_HOME, signOut, uploadDocument, useApi, useSession } from '../api.js';
-import { LICENCE, PHONE_PATTERN, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../constants.js';
+import { LICENCE, NAME_INPUT, PHONE_INPUT, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../constants.js';
 
 const HERO_CTA = {
   passenger: { primary: 'Book a ride', secondary: { label: 'Safety centre', to: '/app/safety' } },
@@ -49,12 +49,12 @@ function PublicFooter() {
 }
 
 const FEATURES = [
-  { icon: 'users', title: 'Women-only, verified', text: 'Every passenger and driver is a verified woman. Drivers pass KYC and admin approval before their first trip.' },
+  { icon: 'users', title: 'Women-only', text: 'Only women can register. Every driver passes KYC and admin approval before her first trip.' },
   { icon: 'shield', title: 'Safety OTP', text: 'Your ride only starts when the driver enters the 6-digit OTP you share inside the car.' },
   { icon: 'route', title: 'Route deviation radar', text: 'If the car drifts off the planned route, you and our control room are alerted instantly.' },
-  { icon: 'alert', title: 'One-tap SOS', text: 'Live location, driver and vehicle details go to your trusted contacts and our control room in one tap.' },
-  { icon: 'pin', title: 'Geo-fenced, all day', text: 'Every ride, at any hour, starts and ends inside our safe service area and is live-monitored by our safety team.' },
-  { icon: 'chat', title: 'Masked chat & calls', text: 'Talk to your driver without ever sharing your real phone number.' },
+  { icon: 'alert', title: 'One-tap SOS', text: 'One tap emails your location, driver and vehicle details to your trusted contacts and alerts our control room, which sees you live.' },
+  { icon: 'pin', title: 'Geo-fenced, all day', text: 'Every ride, at any hour, starts and ends inside our service area, and our control room can see it live.' },
+  { icon: 'chat', title: 'Private chat', text: 'Message your driver without ever sharing your phone number.' },
 ];
 
 export function Home() {
@@ -69,7 +69,7 @@ export function Home() {
         <div className="hero-main">
           <span className="badge pink" style={{ alignSelf: 'flex-start' }}>For women, by women</span>
           <h1>Rides where safety is the <span className="grad-text">default</span> setting.</h1>
-          <p>SheRides connects verified women passengers with verified women drivers, with SOS, live trip sharing and route monitoring built into every trip.</p>
+          <p>SheRides connects women passengers with verified women drivers, with SOS, live trip sharing and route monitoring built into every trip.</p>
           <div className="row wrap hero-cta">
             {home ? (
               <>
@@ -178,7 +178,7 @@ function AuthLayout({ children, title, sub }) {
           <h1 style={{ fontSize: 'clamp(2.8rem, 5vw, 4.6rem)' }}>{title}</h1>
           <p style={{ fontSize: '1.15rem', fontWeight: 500, maxWidth: '26rem' }}>{sub}</p>
         </div>
-        <p className="small" style={{ opacity: .7 }}>Every account is verified. SheRides is open to women only.</p>
+        <p className="small" style={{ opacity: .7 }}>SheRides is open to women only. Every driver is checked by our team.</p>
       </div>
       <div className="auth-form">{children}</div>
     </div>
@@ -270,10 +270,10 @@ export function GetStarted() {
         <h2>Create account</h2>
         <RoleTabs roles={['passenger', 'driver']} value={role} onChange={(r) => { setRole(r); setError(''); }} />
         {error && <div className="error" role="alert">{error}</div>}
-        <div className="field"><label htmlFor="name">Full name</label><input id="name" name="name" required /></div>
+        <div className="field"><label htmlFor="name">Full name</label><input id="name" name="name" required {...NAME_INPUT} autoComplete="name" /></div>
         <div className="grid g2" style={{ gap: '.75rem' }}>
           <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" required /></div>
-          <div className="field"><label htmlFor="phone">Phone</label><input id="phone" name="phone" type="tel" required pattern={PHONE_PATTERN} /></div>
+          <div className="field"><label htmlFor="phone">Phone</label><input id="phone" name="phone" required {...PHONE_INPUT} autoComplete="tel" /></div>
         </div>
         <div className="field">
           <label htmlFor="gender">Gender</label>
@@ -287,8 +287,8 @@ export function GetStarted() {
         {role === 'driver' && (
           <>
             <div className="grid g2" style={{ gap: '.75rem' }}>
-              <div className="field"><label htmlFor="lic">Licence number</label><input id="lic" name="licenseNumber" required /></div>
-              <div className="field"><label htmlFor="plate">Vehicle plate</label><input id="plate" name="vehiclePlate" required placeholder="KA 01 AB 1234" /></div>
+              <div className="field"><label htmlFor="lic">Licence number</label><input id="lic" name="licenseNumber" required placeholder="GJ01 20190012345" /></div>
+              <div className="field"><label htmlFor="plate">Vehicle plate</label><input id="plate" name="vehiclePlate" required placeholder="GJ 01 AB 1234" /></div>
             </div>
             <div className="field"><label htmlFor="model">Vehicle model</label><input id="model" name="vehicleModel" required /></div>
             <div className="field"><label htmlFor="licPhoto">Licence photo ({UPLOAD_HINT})</label><input id="licPhoto" name="licensePhoto" type="file" accept={UPLOAD_ACCEPT} required onChange={checkFile} /></div>

@@ -8,7 +8,7 @@ export const mapLink = (p) => (p?.lat != null ? `https://www.openstreetmap.org/?
 export const inr = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
 export const driverLine = (d) => `Driver: ${d.name} · ${d.vehicleModel} · ${d.vehiclePlate}`;
 
-// Email a passenger's emergency contacts (Bcc). Never throws.
+// Email a passenger's emergency contacts (Bcc). Never throws; true only if all of them were emailed.
 export const mailContacts = (user, subject, text) => sendMail(user.emergencyContacts.map((c) => c.email), subject, text);
 
 // In-app notification for a passenger + live push of the new item. `alert: true` marks it urgent for the live toast.

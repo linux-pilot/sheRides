@@ -15,7 +15,9 @@ function TicketQueue({ resolved = false }) {
   const [sel, setSel] = useState(null);
   const [draft, setDraft] = useState('');
   const [msg, setMsg] = useState({ error: '', ok: '' });
-  const t = shown.find((x) => x._id === sel) || shown[0];
+  const t = shown.find((x) => x._id === sel);
+  // Open the first ticket when nothing is open. Keep that choice: a newer ticket must not replace the one being answered.
+  useEffect(() => { if (!t && shown.length) setSel(shown[0]._id); }, [t, shown]);
   useEffect(() => { setDraft(t?.response || ''); setMsg({ error: '', ok: '' }); }, [t?._id]);
 
   const update = async (patch, ok) => {

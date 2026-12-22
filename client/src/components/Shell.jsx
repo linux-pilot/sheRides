@@ -7,7 +7,7 @@ import { signOut, useApi, useLive, useSession } from '../api.js';
 const noCounts = () => ({});
 
 // Live toasts. The server sends `notification` only to passengers, `sos:alert` only to admins, and
-// `deviation:alert` to the ride's passenger and driver and to admins.
+// `deviation:alert` and `ride:alert` to the ride's passenger and driver and to admins.
 function Toasts({ role }) {
   const [items, setItems] = useState([]);
   const push = (t) => {
@@ -17,7 +17,9 @@ function Toasts({ role }) {
   };
   useLive(({ type, data }) => {
     if (type === 'notification') push({ text: data.message, alert: data.alert });
-    // Passengers already get a deviation as a notification.
+    // Passengers already get these ride warnings as a notification.
+    if (type === 'ride:alert' && role !== 'passenger') push({ text: data.text, alert: data.alert });
+    if (type === 'sos:mail' && role === 'admin' && !data.ok) push({ alert: true, text: `${data.name}'s emergency contacts were not all emailed about the SOS. Call her.` });
     if (type === 'deviation:alert' && role !== 'passenger') {
       push(data.deviated
         ? { alert: true, text: `Route alert: car is ${data.offM} m off the planned route.` }

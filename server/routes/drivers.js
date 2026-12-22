@@ -5,7 +5,7 @@
 //   GET  /driver/ratings       driver   passenger ratings of her trips
 //   GET  /files/:name          admin, or the driver who owns the file
 //   GET  /admin/drivers?status=                     admin
-//   PUT  /admin/drivers/:id   { verificationStatus } admin   approved|rejected
+//   PUT  /admin/drivers/:id   { verificationStatus, documents } admin   approved|rejected; to approve, `documents` = the file names reviewed
 //   PUT  /admin/drivers/:id/documents/:docId { status } admin approved|rejected
 //   PUT  /admin/drivers/:id/status { status }       admin   active|blocked
 import { Router } from 'express';
@@ -104,16 +104,19 @@ router.get('/admin/drivers', admin, async (req, res) => {
 });
 
 // Approving the driver approves every document on file (including ones rejected earlier), so the account and its
-// documents never disagree; it needs a driving licence on file. Rejecting the driver rejects the documents still
-// awaiting review and takes her offline.
+// documents never disagree; it needs a driving licence on file, and the files must still be the ones the admin was
+// shown. Rejecting the driver rejects the documents still awaiting review and takes her offline.
 router.put('/admin/drivers/:id', admin, async (req, res) => {
   const id = idParam(req.params.id, 'Driver');
   const { verificationStatus: status } = validate(req.body, { verificationStatus: { required: true, oneOf: DECISIONS } });
   const approve = status === 'approved';
+  const seen = req.body.documents;
+  if (approve && !(Array.isArray(seen) && seen.every((p) => typeof p === 'string'))) throw new HttpError(400, 'documents must list the files you reviewed');
   const d = approve
-    ? await Driver.findOneAndUpdate({ _id: id, 'documents.type': LICENCE }, { $set: { verificationStatus: status, 'documents.$[].status': 'approved' } }, { new: true })
+    ? await Driver.findOneAndUpdate({ _id: id, 'documents.type': LICENCE, 'documents.path': { $all: seen }, documents: { $size: seen.length } }, { $set: { verificationStatus: status, 'documents.$[].status': 'approved' } }, { new: true })
     : await Driver.findOneAndUpdate({ _id: id }, { $set: { verificationStatus: status, availability: 'offline', 'documents.$[d].status': 'rejected' } }, { new: true, arrayFilters: [{ 'd.status': 'pending' }] });
   if (!d) {
+    if (await Driver.exists({ _id: id, 'documents.type': LICENCE })) throw new HttpError(409, 'The driver just changed her documents. Review them again.');
     if (await Driver.exists({ _id: id })) throw new HttpError(409, 'Cannot approve: no driving licence uploaded yet');
     throw new HttpError(404, 'Driver not found');
   }

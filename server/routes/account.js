@@ -1,5 +1,5 @@
 // Passenger accounts: own profile, contacts, places, wallet, notifications; admin list and block.
-//   PUT    /me                       passenger|driver   { name?, phone?, preferences? }
+//   PUT    /me                       passenger          { name?, phone?, preferences? };  driver { phone? }
 //   POST   /me/contacts              passenger          { name, relation, phone, email }  (max 5)
 //   DELETE /me/contacts/:cid         passenger
 //   POST   /me/addresses             passenger          { label, address, lat, lng }      (max 10)
@@ -10,11 +10,12 @@
 //   GET    /notifications            passenger
 //   PUT    /notifications/read       passenger
 //   GET    /admin/users              admin              passengers + completed ride counts
-//   PUT    /admin/users/:id          admin              { status: active|blocked }
+//   PUT    /admin/users/:id          admin              { status: active|blocked }; blocking cancels a ride not yet started
 import { Router } from 'express';
 import { ACCOUNT_MODEL, ACCOUNT_STATUS, Notification, Payment, Ride, SosAlert, User } from '../models.js';
 import { FIELD, HttpError, idParam, POINT, required, requireRole, validate } from '../middleware.js';
 import { inr, notifyUser } from '../notify.js';
+import { releaseBookedRide } from './rides.js';
 
 const router = Router();
 const passenger = requireRole('passenger');
@@ -22,9 +23,10 @@ const admin = requireRole('admin');
 const MAX_CONTACTS = 5;
 const MAX_ADDRESSES = 10;
 
+// A driver's name was checked against her licence at approval and is what passengers are shown, so she cannot change it.
 // Blocked accounts may still edit their profile (e.g. switch trip sharing on during a ride).
 router.put('/me', requireRole('passenger', 'driver', { blockedOk: true }), async (req, res) => {
-  const update = validate(req.body, { name: FIELD.name, phone: FIELD.phone });
+  const update = validate(req.body, req.auth.role === 'driver' ? { phone: FIELD.phone } : { name: FIELD.name, phone: FIELD.phone });
   if (req.auth.role === 'passenger' && req.body?.preferences !== undefined) {
     const prefs = validate(req.body.preferences, { shareTrips: { type: 'boolean' }, emailUpdates: { type: 'boolean' } }, 'preferences.');
     for (const [k, v] of Object.entries(prefs)) update[`preferences.${k}`] = v;
@@ -35,7 +37,7 @@ router.put('/me', requireRole('passenger', 'driver', { blockedOk: true }), async
 
 router.post('/me/contacts', passenger, async (req, res) => {
   const c = validate(req.body, {
-    name: { required: true, max: 60 }, relation: { required: true, max: 30 },
+    name: { ...required(FIELD.name), max: 60 }, relation: { ...required(FIELD.name), max: 30, hint: 'must be letters only' },
     phone: required(FIELD.phone), email: required(FIELD.email),
   });
   // ponytail: the address is not verified, so trip and SOS emails go to whoever she types (at most MAX_CONTACTS).
@@ -121,6 +123,7 @@ router.put('/admin/users/:id', admin, async (req, res) => {
   const { status } = validate(req.body, { status: { required: true, oneOf: ACCOUNT_STATUS } });
   const user = await User.findByIdAndUpdate(idParam(req.params.id, 'User'), { status }, { new: true }).select('name email phone status walletBalance');
   if (!user) throw new HttpError(404, 'User not found');
+  if (status === 'blocked') await releaseBookedRide(user._id);
   res.json(user);
 });
 

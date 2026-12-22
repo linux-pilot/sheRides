@@ -1,7 +1,7 @@
 # SheRides
 
-Women-only ride-hailing web app: verified women passengers ↔ verified women drivers, with SOS, safety OTP,
-route-deviation alerts, live trip sharing, an all-day geo-fence and masked chat. College final-year project.
+Women-only ride-hailing web app: women passengers ↔ verified women drivers, with SOS, safety OTP,
+route-deviation alerts, live trip sharing, an all-day geo-fence and private chat. College final-year project.
 
 ## Installation (fresh machine: Windows or macOS Apple Silicon)
 
@@ -164,6 +164,7 @@ its own `/api` path (Vite forwards it, WebSocket included).
 **Demo the safety features:** sign in as Ananya in one browser and Priya in another (or a private window).
 Ananya books Home → Work; Priya goes online, accepts, enters Ananya's OTP, taps *Start trip*, then
 *Drive with detour* under **Demo GPS** — Ananya and the admin control room get a route-deviation alert.
+If the driver's browser sends no location for 2 minutes after the OTP, a lost-GPS alert appears: start *Demo GPS* to avoid it.
 Press **SOS** to email emergency contacts (see Mailpit) and alert the admin.
 
 ## Tests

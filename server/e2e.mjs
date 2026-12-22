@@ -59,22 +59,25 @@ async function upload(token, type, buf = PNG, name = 'doc.png') {
   return api('POST', '/driver/documents', { token, body: form });
 }
 
+const paths = (res) => res.body.documents.map((x) => x.path);
+
 async function newPassenger(extra = {}) {
   const email = `p_${uniq()}@qa.test`;
-  const r = await api('POST', '/auth/register/passenger', { body: { name: 'QA Passenger', email, phone: '+91 90000 11111', password: PW, gender: 'female', ...extra } });
+  const r = await api('POST', '/auth/register/passenger', { body: { name: 'QA Passenger', email, phone: '+91 98250 41736', password: PW, gender: 'female', ...extra } });
   if (r.status !== 201) throw new Error(`register passenger: ${r.status} ${JSON.stringify(r.body)}`);
   return { token: r.body.token, id: r.body.user._id, email };
 }
 async function topUp(p, amount = 5000) { return api('POST', '/wallet', { token: p.token, body: { amount } }); }
+const randomPlate = () => `GJ 01 ${Array.from({ length: 3 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('')} ${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`;
 async function newDriver({ approve = true, online = true } = {}) {
   const email = `d_${uniq()}@qa.test`;
-  const plate = `QA ${uniq().slice(-6).toUpperCase()}`;
-  const r = await api('POST', '/auth/register/driver', { body: { name: 'QA Driver', email, phone: '+91 90000 22222', password: PW, gender: 'female', licenseNumber: 'KA01 2020 000', vehicleModel: 'Test Car', vehiclePlate: plate } });
+  const plate = randomPlate();
+  const r = await api('POST', '/auth/register/driver', { body: { name: 'QA Driver', email, phone: '+91 97245 83016', password: PW, gender: 'female', licenseNumber: 'GJ01 20200012345', vehicleModel: 'Test Car', vehiclePlate: plate } });
   if (r.status !== 201) throw new Error(`register driver: ${r.status} ${JSON.stringify(r.body)}`);
   const d = { token: r.body.token, id: r.body.user._id, email, plate: r.body.user.vehiclePlate };
   if (approve) {
-    await upload(d.token, 'Driving licence');
-    const a = await api('PUT', `/admin/drivers/${d.id}`, { token: await admin(), body: { verificationStatus: 'approved' } });
+    const up = await upload(d.token, 'Driving licence');
+    const a = await api('PUT', `/admin/drivers/${d.id}`, { token: await admin(), body: { verificationStatus: 'approved', documents: paths(up) } });
     if (a.status !== 200) throw new Error(`approve driver: ${a.status} ${JSON.stringify(a.body)}`);
     if (online) await api('PUT', '/driver/availability', { token: d.token, body: { availability: 'online' } });
   }
@@ -94,7 +97,7 @@ const BAD_ID = '64b7f0000000000000000000';
 // ======================= 1. Auth, roles, input validation =======================
 async function section1() {
   console.log('\n# 1. Auth, roles, input validation');
-  const base = { name: 'Asha QA', phone: '+91 90000 33333', password: PW, gender: 'female' };
+  const base = { name: 'Asha QA', phone: '+91 99098 27463', password: PW, gender: 'female' };
 
   // Registration rules
   const email = `reg_${uniq()}@qa.test`;
@@ -109,6 +112,13 @@ async function section1() {
   is('password 73 chars → 400', await api('POST', '/auth/register/passenger', { body: { ...base, email: `l_${uniq()}@qa.test`, password: 'a'.repeat(73) } }), 400);
   is('invalid email → 400', await api('POST', '/auth/register/passenger', { body: { ...base, email: 'nope@x' } }), 400);
   is('phone with letters → 400', await api('POST', '/auth/register/passenger', { body: { ...base, email: `ph_${uniq()}@qa.test`, phone: '98450abcde' } }), 400);
+  for (const phone of ['1234567890', '6250417360', '+91 12345 67890', '99999 99999']) {
+    r = await api('POST', '/auth/register/passenger', { body: { ...base, email: `ph_${uniq()}@qa.test`, phone } });
+    check(`phone ${phone} → 400 with the rule`, r.status === 400 && /starting with 7, 8 or 9/.test(r.body.error), r.body);
+  }
+  r = await api('POST', '/auth/register/passenger', { body: { ...base, email: `pf_${uniq()}@qa.test`, phone: '09825041736' } });
+  check('phone stored in one format', r.status === 201 && r.body.user.phone === '+91 98250 41736', r.body);
+  is('name with digits → 400', await api('POST', '/auth/register/passenger', { body: { ...base, email: `nd_${uniq()}@qa.test`, name: 'User 123' } }), 400);
   is('name 81 chars → 400', await api('POST', '/auth/register/passenger', { body: { ...base, email: `n_${uniq()}@qa.test`, name: 'x'.repeat(81) } }), 400);
   is('whitespace-only name → 400', await api('POST', '/auth/register/passenger', { body: { ...base, email: `w_${uniq()}@qa.test`, name: '   ' } }), 400);
   is('self-register admin → 404', await api('POST', '/auth/register/admin', { body: { ...base, email: `a_${uniq()}@qa.test` } }), 404);
@@ -116,11 +126,13 @@ async function section1() {
   r = await api('POST', '/auth/register/passenger', { body: { ...base, email: `mass_${uniq()}@qa.test`, walletBalance: 99999, status: 'active', role: 'admin' } });
   check('register ignores walletBalance/role injection', r.status === 201 && r.body.user.walletBalance === 0, r.body.user);
 
-  const drv = { ...base, licenseNumber: 'KA01 2019 1234', vehicleModel: 'Swift' };
+  const drv = { ...base, licenseNumber: 'GJ01 20190012345', vehicleModel: 'Swift' };
   is('driver missing plate → 400', await api('POST', '/auth/register/driver', { body: { ...drv, email: `dp_${uniq()}@qa.test` } }), 400);
   is('driver plate with symbols → 400', await api('POST', '/auth/register/driver', { body: { ...drv, email: `ds_${uniq()}@qa.test`, vehiclePlate: 'KA-01<b>' } }), 400);
-  is('driver duplicate plate, other case → 409', await api('POST', '/auth/register/driver', { body: { ...drv, email: `dd_${uniq()}@qa.test`, vehiclePlate: 'ka 01 mx 4821' } }), 409);
-  r = await api('POST', '/auth/register/driver', { body: { ...drv, email: `dv_${uniq()}@qa.test`, vehiclePlate: `QA ${uniq().slice(-5)}`, verificationStatus: 'approved', availability: 'online', rating: 5 } });
+  is('driver plate that is not Indian → 400', await api('POST', '/auth/register/driver', { body: { ...drv, email: `di_${uniq()}@qa.test`, vehiclePlate: 'QA 12345' } }), 400);
+  is('driver made-up licence number → 400', await api('POST', '/auth/register/driver', { body: { ...drv, email: `dl_${uniq()}@qa.test`, vehiclePlate: randomPlate(), licenseNumber: 'sfggg3434' } }), 400);
+  is('driver duplicate plate, other case → 409', await api('POST', '/auth/register/driver', { body: { ...drv, email: `dd_${uniq()}@qa.test`, vehiclePlate: 'gj 01 mx 4821' } }), 409);
+  r = await api('POST', '/auth/register/driver', { body: { ...drv, email: `dv_${uniq()}@qa.test`, vehiclePlate: randomPlate(), verificationStatus: 'approved', availability: 'online', rating: 5 } });
   check('driver register ignores verificationStatus/rating injection', r.status === 201 && r.body.user.verificationStatus === 'pending' && r.body.user.rating === 0 && r.body.user.availability === 'offline', r.body.user);
 
   // Login
@@ -227,11 +239,15 @@ async function section1() {
   const d = await newDriver({ approve: false });
   r = await api('PUT', '/me', { token: d.token, body: { verificationStatus: 'approved', walletBalance: 5000, vehiclePlate: 'HACK 1', name: 'Driver Renamed' } });
   check('driver PUT /me cannot self-approve or edit wallet/plate', r.status === 200 && r.body.user.verificationStatus === 'pending' && r.body.user.walletBalance === 0 && r.body.user.vehiclePlate === d.plate, r.body.user);
+  check('driver cannot change the name that was checked', r.body.user.name === 'QA Driver', r.body.user.name);
 
-  is('contact bad email → 400', await api('POST', '/me/contacts', { token: p.token, body: { name: 'Mum', relation: 'Mother', phone: '+91 90000 44444', email: 'mum@' } }), 400);
-  for (let i = 0; i < 5; i++) await api('POST', '/me/contacts', { token: p.token, body: { name: `C${i}`, relation: 'Friend', phone: '+91 90000 44444', email: `c${i}@qa.test` } });
-  is('same contact email twice → 409', await api('POST', '/me/contacts', { token: p.token, body: { name: 'Again', relation: 'Friend', phone: '+91 90000 44444', email: 'C0@qa.test' } }), 409);
-  is('6th contact → 409', await api('POST', '/me/contacts', { token: p.token, body: { name: 'C6', relation: 'Friend', phone: '+91 90000 44444', email: 'c6@qa.test' } }), 409);
+  is('PUT /me phone starting with 1 → 400', await api('PUT', '/me', { token: p.token, body: { phone: '1234678976' } }), 400);
+  is('driver PUT /me phone starting with 1 → 400', await api('PUT', '/me', { token: d.token, body: { phone: '1234678976' } }), 400);
+  is('contact phone starting with 1 → 400', await api('POST', '/me/contacts', { token: p.token, body: { name: 'Mum', relation: 'Mother', phone: '1234678976', email: 'mum@qa.test' } }), 400);
+  is('contact bad email → 400', await api('POST', '/me/contacts', { token: p.token, body: { name: 'Mum', relation: 'Mother', phone: '+91 98791 60542', email: 'mum@' } }), 400);
+  for (let i = 0; i < 5; i++) await api('POST', '/me/contacts', { token: p.token, body: { name: `Friend ${'ABCDE'[i]}`, relation: 'Friend', phone: '+91 98791 60542', email: `c${i}@qa.test` } });
+  is('same contact email twice → 409', await api('POST', '/me/contacts', { token: p.token, body: { name: 'Again', relation: 'Friend', phone: '+91 98791 60542', email: 'C0@qa.test' } }), 409);
+  is('6th contact → 409', await api('POST', '/me/contacts', { token: p.token, body: { name: 'Friend F', relation: 'Friend', phone: '+91 98791 60542', email: 'c6@qa.test' } }), 409);
   is('delete contact junk id → 404', await api('DELETE', '/me/contacts/not-an-id', { token: p.token }), 404);
   is('address lat 100 → 400', await api('POST', '/me/addresses', { token: p.token, body: { label: 'X', address: 'Y', lat: 100, lng: 77 } }), 400);
   is('address lat as string → 400', await api('POST', '/me/addresses', { token: p.token, body: { label: 'X', address: 'Y', lat: '12.9', lng: 77 } }), 400);
@@ -245,7 +261,7 @@ async function section1() {
   const a = await admin();
   is('admin PUT driver junk id → 404', await api('PUT', '/admin/drivers/xyz', { token: a, body: { verificationStatus: 'approved' } }), 404);
   is('admin PUT driver bad status → 400', await api('PUT', `/admin/drivers/${d.id}`, { token: a, body: { verificationStatus: 'banned' } }), 400);
-  is('admin approve driver without licence → 409', await api('PUT', `/admin/drivers/${d.id}`, { token: a, body: { verificationStatus: 'approved' } }), 409);
+  is('admin approve driver without licence → 409', await api('PUT', `/admin/drivers/${d.id}`, { token: a, body: { verificationStatus: 'approved', documents: [] } }), 409);
   is('admin drivers ?status=foo → 400', await api('GET', '/admin/drivers?status=foo', { token: a }), 400);
   is('admin PUT user bad status → 400', await api('PUT', `/admin/users/${p.id}`, { token: a, body: { status: 'deleted' } }), 400);
   is('ticket bad category → 400', await api('POST', '/tickets', { token: p.token, body: { subject: 'S', category: 'Hack', message: 'M' } }), 400);
@@ -362,6 +378,7 @@ async function section2() {
 
   // Custom filtered report + Excel (.xlsx) export
   const repData = await api('GET', `/admin/reports/data?timeline=today&driverId=${winner.id}&passengerId=${p.id}&status=completed`, { token: await admin() });
+  check('report and history leave out the map route', !('route' in repData.body.rides[0]) && !('route' in (await api('GET', '/rides', { token: p.token })).body[0]));
   check('filtered report data returns exact ride and summary', repData.status === 200 && repData.body.summary?.completed === 1 && repData.body.rides?.length === 1 && repData.body.rides[0]._id === ride._id, repData.body?.summary);
   const badRep = await api('GET', '/admin/reports/data?date=2026-02-30', { token: await admin() });
   is('invalid report date → 400', badRep, 400);
@@ -372,6 +389,9 @@ async function section2() {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(xlsxBuf);
   const sheetNames = wb.worksheets.map((w) => w.name);
+  const cells = [];
+  wb.getWorksheet('Rides').eachRow((row) => row.eachCell((c) => cells.push(c.value)));
+  check('Excel phone numbers have no stray quote', cells.some((v) => /^\+91/.test(v)) && !cells.some((v) => /^'/.test(v)), cells.filter((v) => /\+91/.test(v)));
   check('Excel export returns valid .xlsx with all sheets', xlsxRes.status === 200
     && xlsxRes.headers.get('content-type')?.includes('spreadsheetml')
     && sheetNames.includes('Report Summary') && sheetNames.includes('Rides') && sheetNames.includes('Drivers') && sheetNames.includes('Passengers')
@@ -534,7 +554,7 @@ async function section3() {
   // Cast: passenger P (2 contacts, sharing on), bystander passenger Q, driver D, other driver E, admin
   const P = await newPassenger(); await topUp(P);
   const kin = [`kin1_${uniq()}@qa.test`, `kin2_${uniq()}@qa.test`];
-  for (const [i, email] of kin.entries()) await api('POST', '/me/contacts', { token: P.token, body: { name: `Kin ${i}`, relation: 'Sister', phone: '+91 90000 55555', email } });
+  for (const [i, email] of kin.entries()) await api('POST', '/me/contacts', { token: P.token, body: { name: `Kin ${'AB'[i]}`, relation: 'Sister', phone: '+91 94267 38105', email } });
   const Q = await newPassenger();
   const D = await newDriver(); const E = await newDriver();
   const ws = { P: live(P.token), Q: live(Q.token), D: live(D.token), E: live(E.token), A: live(await admin()) };
@@ -646,7 +666,7 @@ async function section3() {
 
   // SOS sent before the browser found her: the first live fix is emailed to contacts, once
   const qKin = `qkin_${uniq()}@qa.test`;
-  await api('POST', '/me/contacts', { token: Q.token, body: { name: 'Q Kin', relation: 'Sister', phone: '+91 90000 66666', email: qKin } });
+  await api('POST', '/me/contacts', { token: Q.token, body: { name: 'Q Kin', relation: 'Sister', phone: '+91 87580 91324', email: qKin } });
   r = await api('POST', '/sos', { token: Q.token, body: {} });
   ws.Q.send('sos:location', { lat: 23.041, lng: 72.561 }); await sleep(400);
   ws.Q.send('sos:location', { lat: 23.042, lng: 72.562 }); await sleep(400);
@@ -668,10 +688,62 @@ async function section3() {
   check('contacts told trip completed', (await mailsWhen(kin[0], /trip update/, 3)).length === 3, (await mailsTo(kin[0], /trip update/)).length);
   check('deviation flag cleared after completion', (await api('GET', '/rides', { token: P.token })).body[0].deviated === false);
 
+  const rep = (await api('GET', `/admin/reports/data?driverId=${D.id}`, { token: await admin() })).body;
+  check('report still shows the deviation after the trip', rep.summary?.deviations === 1 && rep.rides?.[0]?.deviated === true, rep.summary);
+
+  // SOS and GPS when the driver cannot be trusted
+  const S = await newPassenger(); await topUp(S);
+  const sk = `kin_${uniq()}@qa.test`;
+  await api('POST', '/me/contacts', { token: S.token, body: { name: 'Kin', relation: 'Mother', phone: '+91 94267 38105', email: sk } });
+  const T = await newDriver();
+  Object.assign(ws, { S: live(S.token), T: live(T.token) }); await ws.S.opened; await ws.T.opened;
+  const st = (await book(S)).body;
+  await api('POST', `/driver/rides/${st._id}/accept`, { token: T.token });
+  const farAway = { lat: 23.2, lng: 72.6 }; // ~18 km from the trip
+  ws.T.send('driver:location', farAway); await sleep(400);
+
+  r = await api('POST', '/sos', { token: S.token, body: {} });
+  check('SOS before pickup never uses the driver\'s position as hers', r.status === 201 && r.body.driver === T.id && r.body.location?.lat == null, r.body);
+  check('contacts emailed → sos:mail ok', !!(await ws.S.waitFor('sos:mail', (d) => d.id === r.body._id && d.ok === true)));
+  check('…and stored on the alert', (await api('GET', '/sos/active', { token: S.token })).body?.contactsEmailed === true);
+  ws.S.send('sos:location', { lat: 23.0365, lng: 72.5611 });
+  const real = await mailsWhen(sk, /URGENT: location for/);
+  check('…her real position is emailed once known', real.length === 1 && (await mailBody(real[0])).includes('23.0365'), real.length);
+  await api('POST', `/sos/${r.body._id}/resolve`, { token: S.token });
+
+  await api('POST', `/rides/${st._id}/start`, { token: T.token, body: { otp: st.otp } });
+  const own = (await api('POST', '/sos', { token: S.token, body: { lat: 23.03, lng: 72.55 } })).body;
+  const safeBefore = (await mailsWhen(sk, /is safe/)).length;
+  const theirs = (await api('POST', '/sos', { token: T.token, body: {} })).body;
+  await api('POST', `/sos/${theirs._id}/resolve`, { token: T.token });
+  const closed = await mailsWhen(sk, /driver's SOS on .* closed/);
+  check('driver closes her own SOS → contacts are not told the passenger is safe', closed.length === 1 && /does not confirm/.test(await mailBody(closed[0])) && (await mailsTo(sk, /is safe/)).length === safeBefore, closed.length);
+  check('…and the passenger\'s own SOS stays active', (await api('GET', '/sos/active', { token: S.token })).body?._id === own._id);
+  await api('POST', `/sos/${own._id}/resolve`, { token: S.token });
+
+  // docker-compose.qa.yml sets GPS_LOST_SEC=8 (120 in real use)
+  check('driver goes silent → passenger and admin alerted', !!(await ws.S.waitFor('notification', (d) => /lost your car's GPS/.test(d.message) && d.alert, 15000))
+    && !!(await ws.A.waitFor('ride:alert', (d) => d.rideId === st._id && /GPS signal lost/.test(d.text))));
+  check('…exactly once', ws.S.count('ride:alert', (d) => /GPS signal lost/.test(d.text)) === 1);
+  check('…and the ride says so', (await api('GET', '/rides/active', { token: S.token })).body?.gpsLost === true);
+  ws.T.send('driver:location', farAway);
+  check('GPS back → all-clear', !!(await ws.S.waitFor('ride:alert', (d) => /back/.test(d.text))) && (await api('GET', '/rides/active', { token: S.token })).body?.gpsLost === false);
+
+  for (const s of ['en_route', 'arrived']) await api('POST', `/rides/${st._id}/status`, { token: T.token, body: { status: s } });
+  check('"arrived" far from the drop → passenger and admin alerted', !!(await ws.S.waitFor('notification', (d) => /arrived .* km from the destination/.test(d.message) && d.alert))
+    && !!(await ws.A.waitFor('ride:alert', (d) => d.rideId === st._id && /arrived/.test(d.text))));
+  await api('POST', `/rides/${st._id}/status`, { token: T.token, body: { status: 'completed' } });
+  r = await api('POST', '/sos', { token: S.token, body: { ...farAway } });
+  check('SOS right after the driver ended the trip still names ride + driver', r.body.ride === st._id && r.body.driver === T.id, r.body);
+  let ended = '';
+  for (const m of await mailsWhen(sk, /URGENT: SOS from/, 3)) { const t = await mailBody(m); if (/Last trip/.test(t)) ended = t; }
+  check('…and the email has the plate', ended.includes(T.plate), ended);
+  await api('POST', `/sos/${r.body._id}/resolve`, { token: S.token });
+
   // Preferences off → no trip-sharing or self emails (SOS still goes out)
   const R = await newPassenger(); await topUp(R);
   const rk = `kin_${uniq()}@qa.test`;
-  await api('POST', '/me/contacts', { token: R.token, body: { name: 'Kin', relation: 'Mother', phone: '+91 90000 55555', email: rk } });
+  await api('POST', '/me/contacts', { token: R.token, body: { name: 'Kin', relation: 'Mother', phone: '+91 94267 38105', email: rk } });
   await api('PUT', '/me', { token: R.token, body: { preferences: { shareTrips: false, emailUpdates: false } } });
   const rr = (await book(R)).body;
   await api('POST', `/driver/rides/${rr._id}/accept`, { token: E.token });
@@ -726,7 +798,11 @@ async function section5() {
   r = await api('PUT', `/admin/drivers/${k.id}`, { token: a, body: { verificationStatus: 'rejected' } });
   check('reject driver → pending docs rejected', r.body.verificationStatus === 'rejected' && r.body.documents.every((x) => x.status === 'rejected'), r.body.documents);
   check('driver told live about the decision', !!(await wsK.waitFor('driver:update', (x) => x.verificationStatus === 'rejected')));
-  r = await api('PUT', `/admin/drivers/${k.id}`, { token: a, body: { verificationStatus: 'approved' } });
+  const shown = paths(r);
+  is('approve without naming the files → 400', await api('PUT', `/admin/drivers/${k.id}`, { token: a, body: { verificationStatus: 'approved' } }), 400);
+  const swapped = paths(await upload(k.token, 'Driving licence'));
+  is('approve after the driver swapped a file → 409', await api('PUT', `/admin/drivers/${k.id}`, { token: a, body: { verificationStatus: 'approved', documents: shown } }), 409);
+  r = await api('PUT', `/admin/drivers/${k.id}`, { token: a, body: { verificationStatus: 'approved', documents: swapped } });
   check('approve after reject → every document approved too', r.body.verificationStatus === 'approved' && r.body.documents.every((x) => x.status === 'approved'), r.body.documents);
   const rc = r.body.documents.find((x) => x.type === 'Vehicle RC');
   const lic = r.body.documents.find((x) => x.type === 'Driving licence');
@@ -750,10 +826,11 @@ async function section5() {
   is('JSON array body → 400', await api('POST', '/wallet', { token: p.token, raw: '[1,2]', headers: { 'Content-Type': 'application/json' } }), 400);
   is('form-encoded body is not parsed as JSON → 400', await api('POST', '/wallet', { token: p.token, raw: 'amount=500', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }), 400);
 
-  // Stored markup is kept as plain text (the UI escapes it); emails are text/plain
+  // Markup is refused in names, and kept as plain text elsewhere (the UI escapes it); emails are text/plain
   const xss = '<img src=x onerror=alert(1)>';
-  r = await api('PUT', '/me', { token: p.token, body: { name: xss } });
-  check('markup in a name is stored verbatim, not executed/stripped server-side', r.body.user?.name === xss, r.body.user?.name);
+  is('markup in a name → 400', await api('PUT', '/me', { token: p.token, body: { name: xss } }), 400);
+  r = await api('POST', '/tickets', { token: p.token, body: { subject: xss, category: 'Other', message: xss } });
+  check('markup in a ticket is stored verbatim, not executed/stripped server-side', r.body.message === xss, r.body);
 
   // Blocked account: existing session cannot book, can still raise SOS
   await topUp(p);
@@ -776,6 +853,21 @@ async function section5() {
   is('passenger cannot block drivers', await api('PUT', `/admin/drivers/${bd.id}/status`, { token: p.token, body: { status: 'active' } }), 403);
   is('admin unblocks driver', await api('PUT', `/admin/drivers/${bd.id}/status`, { token: a, body: { status: 'active' } }), 200);
   is('unblocked driver can go online', await api('PUT', '/driver/availability', { token: bd.token, body: { availability: 'online' } }), 200);
+
+  // Blocking a passenger cancels her ride unless it is already under way
+  const setUser = (u, status) => api('PUT', `/admin/users/${u.id}`, { token: a, body: { status } });
+  for (const stage of ['requested', 'driver_assigned', 'otp_verified']) {
+    const bp = await newPassenger(); await topUp(bp);
+    const dv = await newDriver();
+    const bk = (await book(bp)).body;
+    if (stage !== 'requested') await api('POST', `/driver/rides/${bk._id}/accept`, { token: dv.token });
+    if (stage === 'otp_verified') await api('POST', `/rides/${bk._id}/start`, { token: dv.token, body: { otp: bk.otp } });
+    await setUser(bp, 'blocked');
+    if (stage === 'requested') is('blocked passenger\'s request cannot be accepted', await api('POST', `/driver/rides/${bk._id}/accept`, { token: dv.token }), 409);
+    r = await api('GET', '/rides/active', { token: bp.token });
+    check(`blocking a passenger at ${stage} → ride ${stage === 'otp_verified' ? 'continues' : 'cancelled'}`, stage === 'otp_verified' ? r.body?.status === stage : r.status === 200 && r.body === null, r.body);
+    if (stage === 'otp_verified') await api('POST', `/admin/rides/${bk._id}/cancel`, { token: a, body: {} });
+  }
 
   // Rejecting or blocking a driver cancels a ride she accepted but has not started; she cannot start it either
   for (const [what, act] of [

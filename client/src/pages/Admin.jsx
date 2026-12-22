@@ -7,7 +7,7 @@ import { downloadFile, localEmit, openFile, request, useApi, useLive } from '../
 import { COMPLAINT_STATUS, REVIEW_FILTERS, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
 
 const sosTint = { background: 'rgba(229,56,59,.2)', color: 'var(--sos)' };
-const LIVE = ['ride:update', 'deviation:alert'];
+const LIVE = ['ride:update', 'deviation:alert', 'ride:alert'];
 
 // Active rides with live driver positions (WebSocket `driver:location` moves the pins without refetching).
 function useLiveRides() {
@@ -63,7 +63,7 @@ function Dashboard() {
 
 function Drivers() {
   const [filter, setFilter] = useState('pending');
-  const { data: list, error: loadError, loading, setData } = useApi(`/admin/drivers?status=${filter}`);
+  const { data: list, error: loadError, loading, setData, reload } = useApi(`/admin/drivers?status=${filter}`);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
 
@@ -78,10 +78,11 @@ function Drivers() {
       localEmit('drivers:changed');
     } catch (err) {
       setError(`${d.name}: ${err.message}`);
+      if (err.status === 409) reload(); // show the documents as they are now
     }
     setBusyId(null);
   };
-  const decide = (d, verificationStatus) => save(d, '', { verificationStatus });
+  const decide = (d, verificationStatus) => save(d, '', { verificationStatus, documents: d.documents.map((x) => x.path) });
   const reviewDoc = (d, doc, status) => save(d, `/documents/${doc._id}`, { status });
   const block = (d) => {
     const status = d.status === 'blocked' ? 'active' : 'blocked';
@@ -215,7 +216,7 @@ function Rides() {
                     <td>{r.user?.name}</td><td>{r.driver ? `${r.driver.name} · ${r.driver.vehiclePlate}` : '—'}</td><td>{TIER_NAME[r.tier]}</td>
                     <td className="small">{r.pickup.address} → {r.drop.address}</td>
                     <td><Badge value={r.status} /></td>
-                    <td>{r.deviated ? <Badge value="deviation" label="Off route" /> : <Badge value="active" label="On route" />}</td>
+                    <td>{r.deviated ? <Badge value="deviation" label="Off route" /> : r.gpsLost ? <Badge value="deviation" label="No GPS" /> : <Badge value="active" label="On route" />}</td>
                     <td><button className="btn btn-ghost btn-sm" disabled={busyId === r._id} onClick={() => cancel(r)}>Cancel</button></td>
                   </tr>
                 ))}
@@ -269,7 +270,7 @@ function Complaints() {
 }
 
 function Sos() {
-  const { data, loading, error, reload } = useApi('/admin/sos', { on: ['sos:alert', 'sos:location'] });
+  const { data, loading, error, reload } = useApi('/admin/sos', { on: ['sos:alert', 'sos:location', 'sos:mail'] });
   const [msg, setMsg] = useState('');
   const resolve = async (s) => {
     setMsg('');
@@ -283,7 +284,7 @@ function Sos() {
   const located = (data || []).filter((s) => s.status === 'active' && s.location?.lat != null);
   return (
     <>
-      <PageHead title="SOS alerts" sub="Contacts were emailed automatically; resolve once the person is safe" />
+      <PageHead title="SOS alerts" sub="Emergency contacts are emailed automatically; resolve once the person is safe" />
       {msg && <div className="error" role="alert">{msg}</div>}
       {located.length > 0 && <Card style={{ marginBottom: '1.1rem' }}><MapView height={300} markers={located.map((s) => ({ pos: [s.location.lat, s.location.lng], kind: 'sos', label: s.user?.name || s.driver?.name }))} /></Card>}
       <Card>
@@ -299,6 +300,7 @@ function Sos() {
                     {s.ride ? `${s.ride.pickup.address} → ${s.ride.drop.address} · ` : ''}{fmtDate(s.triggeredAt)}
                   </div>
                   {s.location?.lat != null && <a className="small" href={`https://www.openstreetmap.org/?mlat=${s.location.lat}&mlon=${s.location.lng}#map=17/${s.location.lat}/${s.location.lng}`} target="_blank" rel="noreferrer">Open location</a>}
+                  {s.contactsEmailed === false && <div className="small" style={{ color: 'var(--sos)' }}>Emergency contacts not all emailed. Call her{s.user?.phone ? `: ${s.user.phone}` : ''}.</div>}
                 </div>
                 <Badge value={s.status === 'active' ? 'sos' : 'resolved'} label={s.status === 'active' ? 'Active' : 'Resolved'} />
                 {s.status === 'active' && <button className="btn btn-ok btn-sm" onClick={() => resolve(s)}>Resolve</button>}
@@ -517,7 +519,8 @@ function Reports() {
     payments: `Payments (${r?.counts?.payments ?? 0})`,
   };
 
-  const chartData = (r?.breakdown || []).slice(0, 14);
+  // At most 14 bars: the latest days or months (sorted oldest first), otherwise the biggest groups (sorted first).
+  const chartData = (r?.breakdown || []).slice(...(['day', 'month'].includes(r?.meta.groupBy) ? [-14] : [0, 14]));
 
   return (
     <>
@@ -639,7 +642,7 @@ function Reports() {
           </div>
           <div>
             <label htmlFor="rep-search">Search (name, plate, route, ID)</label>
-            <input id="rep-search" placeholder="e.g. Priya, Navrangpura, KA 01…" value={filters.search}
+            <input id="rep-search" placeholder="e.g. Priya, Navrangpura, GJ 01…" value={filters.search}
               onChange={(e) => set({ search: e.target.value })} />
           </div>
         </div>
@@ -698,7 +701,7 @@ function Reports() {
               <div>
                 <label htmlFor="rep-year">Specific year</label>
                 <input id="rep-year" type="number" min="2020" max="2099" placeholder="e.g. 2026" value={filters.year}
-                  onChange={(e) => set({ year: e.target.value, date: '', month: '', dateFrom: '', dateTo: '', timeline: e.target.value.length === 4 ? 'year' : 'all' })} />
+                  onChange={(e) => set({ year: e.target.value, date: '', month: '', dateFrom: '', dateTo: '', timeline: e.target.value ? 'year' : 'all' })} />
               </div>
               <div>
                 <label htmlFor="rep-fare">Fare range (₹ min / max)</label>

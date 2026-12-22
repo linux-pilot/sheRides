@@ -114,16 +114,21 @@ function Dashboard() {
 let simulating = false;
 
 // While signed in, drivers share their real GPS position every 5 s (paused while the demo simulator drives).
+// watchPosition stays silent while the car stands still, so a fix is also sent every 30 s: the server treats two
+// silent minutes as lost GPS and alerts the passenger and the control room.
 function DriverGps() {
   useEffect(() => {
     if (!navigator.geolocation) return undefined;
     let last = 0;
-    const watch = navigator.geolocation.watchPosition((p) => {
+    const send = (p) => {
       if (simulating || Date.now() - last < 5000) return;
       last = Date.now();
       liveSend('driver:location', { lat: p.coords.latitude, lng: p.coords.longitude });
-    }, () => {}, { enableHighAccuracy: true, maximumAge: 5000 });
-    return () => navigator.geolocation.clearWatch(watch);
+    };
+    const options = { enableHighAccuracy: true, maximumAge: 5000 };
+    const watch = navigator.geolocation.watchPosition(send, () => {}, options);
+    const beat = setInterval(() => navigator.geolocation.getCurrentPosition(send, () => {}, { ...options, timeout: 20000 }), 30000);
+    return () => { navigator.geolocation.clearWatch(watch); clearInterval(beat); };
   }, []);
   return null;
 }

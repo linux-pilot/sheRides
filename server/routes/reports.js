@@ -54,13 +54,11 @@ const TIME_OF_DAY_LABEL = {
   night: 'Night (21:00–05:59)',
 };
 
-// Wall-clock date/time helpers in fixed IST (+05:30).
+// Wall-clock time helpers in fixed IST (+05:30); for dates use localDate.
 const istWall = (d) => new Date(new Date(d).getTime() + IST_OFFSET_MS);
-const istYmd = (d) => istWall(d).toISOString().slice(0, 10);
-const istYm = (d) => istWall(d).toISOString().slice(0, 7);
 const istTime = (d) => istWall(d).toISOString().slice(11, 16);
 const istHour = (d) => istWall(d).getUTCHours();
-const istFmt = (d) => (d ? `${istYmd(d)} ${istTime(d)}` : '');
+const istFmt = (d) => (d ? `${localDate(d)} ${istTime(d)}` : '');
 
 const isValidYmd = (v) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return false;
@@ -85,7 +83,7 @@ const monthBoundsYmd = (ym) => {
 
 // Resolve timeline / date / month / year / custom dateFrom-dateTo into { start, end, label, timeline }.
 export function resolveDateRange(query = {}, now = new Date()) {
-  const today = istYmd(now);
+  const today = localDate(now);
   const [curYear, curMonth] = today.split('-').map(Number);
   const qDate = typeof query.date === 'string' ? query.date.trim() : '';
   const qMonth = typeof query.month === 'string' ? query.month.trim() : '';
@@ -166,15 +164,14 @@ export function resolveDateRange(query = {}, now = new Date()) {
   };
 }
 
-export function matchesTimeOfDay(date, bucket) {
-  if (!bucket || bucket === 'all') return true;
+// The time-of-day bucket of a moment; the filter and the "hour" grouping both use it.
+function timeOfDay(date) {
   const h = istHour(date);
-  if (bucket === 'morning') return h >= 6 && h < 12;
-  if (bucket === 'afternoon') return h >= 12 && h < 17;
-  if (bucket === 'evening') return h >= 17 && h < 21;
-  if (bucket === 'night') return h >= 21 || h < 6;
-  return true;
+  if (h >= 6 && h < 12) return 'morning';
+  if (h >= 12 && h < 17) return 'afternoon';
+  return h >= 17 && h < 21 ? 'evening' : 'night';
 }
+export const matchesTimeOfDay = (date, bucket) => bucket === 'all' || timeOfDay(date) === bucket;
 
 const parseOptNumber = (raw, name) => {
   if (raw === undefined || raw === null || raw === '') return null;
@@ -273,7 +270,7 @@ async function buildReport(query) {
   const [allDrivers, allPassengers, rawRides, rawSos, rawComplaints, rawPayments] = await Promise.all([
     Driver.find().select('name email phone vehicleModel vehiclePlate licenseNumber verificationStatus availability rating status walletBalance createdAt').sort({ name: 1 }).lean(),
     User.find().select('name email phone status walletBalance emergencyContacts savedAddresses createdAt').sort({ name: 1 }).lean(),
-    Ride.find(rideMatch)
+    Ride.find(rideMatch).select('-route')
       .populate('user', 'name email phone status')
       .populate('driver', 'name email phone vehicleModel vehiclePlate verificationStatus status rating')
       .sort({ createdAt: -1 })
@@ -352,6 +349,7 @@ async function buildReport(query) {
       const actualMin = r.startTime && r.endTime ? round1(Math.max(0, (new Date(r.endTime) - new Date(r.startTime)) / 60000)) : null;
       return {
         ...r,
+        deviated: r.wasDeviated || r.deviated, // `deviated` is only the live state; it is cleared when the trip ends
         stars: rating?.stars ?? null,
         feedback: rating?.feedback ?? '',
         sosCount: sosList.length,
@@ -542,15 +540,14 @@ async function buildReport(query) {
   // Grouping breakdown for chart + breakdown table.
   const buckets = new Map();
   const groupKey = (r) => {
-    if (f.groupBy === 'month') return { key: istYm(r.createdAt), label: istYm(r.createdAt) };
-    if (f.groupBy === 'day') return { key: istYmd(r.createdAt), label: istYmd(r.createdAt).slice(5) };
+    if (f.groupBy === 'month') { const ym = localDate(r.createdAt).slice(0, 7); return { key: ym, label: ym }; }
+    if (f.groupBy === 'day') { const ymd = localDate(r.createdAt); return { key: ymd, label: ymd.slice(5) }; }
     if (f.groupBy === 'driver') return { key: r.driver?._id ? String(r.driver._id) : 'unassigned', label: r.driver?.name || 'Unassigned' };
     if (f.groupBy === 'passenger') return { key: r.user?._id ? String(r.user._id) : 'unknown', label: r.user?.name || 'Unknown' };
     if (f.groupBy === 'tier') return { key: r.tier, label: TIER_LABEL[r.tier] || r.tier };
     if (f.groupBy === 'status') return { key: r.status, label: STATUS_LABEL[r.status] || r.status };
-    const h = istHour(r.createdAt);
-    const b = h >= 6 && h < 12 ? ['morning', 'Morning'] : h >= 12 && h < 17 ? ['afternoon', 'Afternoon'] : h >= 17 && h < 21 ? ['evening', 'Evening'] : ['night', 'Night'];
-    return { key: b[0], label: b[1] };
+    const b = timeOfDay(r.createdAt);
+    return { key: b, label: b[0].toUpperCase() + b.slice(1) };
   };
   for (const r of rides) {
     const { key, label } = groupKey(r);
@@ -564,8 +561,7 @@ async function buildReport(query) {
   const breakdown = [...buckets.values()].map((b) => ({ ...b, fares: Math.round(b.fares), km: round1(b.km) }));
   if (f.groupBy === 'month' || f.groupBy === 'day') breakdown.sort((a, b) => a.key.localeCompare(b.key));
   else if (f.groupBy === 'hour') {
-    const order = { morning: 0, afternoon: 1, evening: 2, night: 3 };
-    breakdown.sort((a, b) => order[a.key] - order[b.key]);
+    breakdown.sort((a, b) => TIME_OF_DAY.indexOf(a.key) - TIME_OF_DAY.indexOf(b.key));
   } else breakdown.sort((a, b) => b.total - a.total || b.fares - a.fares);
 
   // Human-readable summary of applied filters for UI & Excel metadata sheet.
@@ -607,12 +603,6 @@ async function buildReport(query) {
   };
 }
 
-// Guard against spreadsheet formula injection (=, +, -, @, tab, CR) on text cells.
-export function safeExcelCell(v) {
-  if (typeof v !== 'string') return v;
-  return /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-}
-
 const INR_FMT = '₹#,##0';
 
 function styleHeaderRow(sheet, rowNumber = 1) {
@@ -640,11 +630,8 @@ function addTableSheet(wb, name, columns, rows, { currencyCols = [], wrapCols = 
   const sheet = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.columns = columns;
   styleHeaderRow(sheet, 1);
-  for (const r of rows) {
-    const clean = {};
-    for (const [k, v] of Object.entries(r)) clean[k] = safeExcelCell(v);
-    sheet.addRow(clean);
-  }
+  // Text such as "=1+1" is safe here: ExcelJS stores strings as text cells, never as formulas (unlike CSV).
+  for (const r of rows) sheet.addRow(r);
   if (rows.length) {
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: columns.length } };
   }
@@ -710,7 +697,7 @@ async function buildWorkbook(report) {
   for (let i = 0; i < maxMeta; i++) {
     const [mLabel, mVal] = kpis[i] || ['', ''];
     const [fLabel, fVal] = appliedFilters[i] || ['', ''];
-    const row = sum.addRow([mLabel, mVal, '', fLabel, safeExcelCell(fVal)]);
+    const row = sum.addRow([mLabel, mVal, '', fLabel, fVal]);
     row.getCell(1).font = { bold: true };
     row.getCell(4).font = { bold: true };
   }
@@ -720,7 +707,7 @@ async function buildWorkbook(report) {
   bdTitle.font = { bold: true, color: { argb: 'FFEAD9C9' } };
   bdTitle.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF213745' } }; });
   for (const b of breakdown) {
-    const r = sum.addRow([safeExcelCell(b.label), b.total, b.completed, b.cancelled, b.fares, b.km]);
+    const r = sum.addRow([b.label, b.total, b.completed, b.cancelled, b.fares, b.km]);
     r.getCell(5).numFmt = INR_FMT;
   }
   sum.columns.forEach((col, i) => { col.width = [28, 18, 12, 24, 34, 16][i] || 18; });
@@ -730,7 +717,7 @@ async function buildWorkbook(report) {
   if (want('rides')) {
     const rideRows = report.rides.map((r) => ({
       id: String(r._id),
-      date: istYmd(r.createdAt),
+      date: localDate(r.createdAt),
       time: istTime(r.createdAt),
       status: STATUS_LABEL[r.status] || r.status,
       tier: TIER_LABEL[r.tier] || r.tier,
@@ -823,7 +810,7 @@ async function buildWorkbook(report) {
       sos: d.periodSos,
       deviated: d.periodDeviated,
       wallet: d.walletBalance || 0,
-      joined: istYmd(d.createdAt),
+      joined: localDate(d.createdAt),
     }));
     addTableSheet(wb, 'Drivers', [
       { header: 'Driver ID', key: 'id' },
@@ -877,7 +864,7 @@ async function buildWorkbook(report) {
       spent: u.periodSpent,
       km: u.periodKm,
       sos: u.periodSos,
-      joined: istYmd(u.createdAt),
+      joined: localDate(u.createdAt),
     }));
     addTableSheet(wb, 'Passengers', [
       { header: 'Passenger ID', key: 'id' },
@@ -1075,7 +1062,7 @@ router.get('/admin/reports/data', admin, async (req, res) => {
 router.get('/admin/reports/export', admin, async (req, res) => {
   const report = await buildReport(req.query);
   const wb = await buildWorkbook(report);
-  const stamp = istYmd(new Date());
+  const stamp = localDate(new Date());
   const filename = `sherides-report-${report.filters.type}-${stamp}.xlsx`;
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

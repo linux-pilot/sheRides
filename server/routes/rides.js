@@ -14,6 +14,7 @@
 //   GET  /admin/rides                    admin        active rides with live driver location
 //   POST /admin/rides/:id/cancel         admin        { reason? }  (any active status)
 //   WS   driver:location {lat, lng}      driver       live GPS, relayed to passenger + admin, checked for deviation
+// `ride:alert` { rideId, text, alert } tells passenger, driver and admin about lost GPS or an "arrived" far from the drop.
 // The OTP is only ever sent to the passenger; drivers must hear it in the car.
 import { Router } from 'express';
 import { CHAT_MAX, Driver, OWNER_FIELD, Payment, Rating, Ride, RideMessage, User } from '../models.js';
@@ -22,8 +23,8 @@ import { emit, emitRole } from '../realtime.js';
 import { inr, notifyUser, rideChanged } from '../notify.js';
 import { roadRoute } from '../routing.js';
 import {
-  ACTIVE_STATUSES, CANCELLABLE, DEVIATION_M, distanceKm, distanceToPathM, DRIVER_BUSY_STATUSES, fareFor,
-  insideServiceArea, makeOtp, MAX_OTP_ATTEMPTS, MIN_KM, MONITORED_STATUSES, NEXT_STATUS, otpMatches,
+  ACTIVE_STATUSES, ARRIVED_MAX_KM, CANCELLABLE, DEVIATION_M, distanceKm, distanceToPathM, DRIVER_BUSY_STATUSES, fareFor,
+  GPS_LOST_MS, insideServiceArea, makeOtp, MAX_OTP_ATTEMPTS, MIN_KM, MONITORED_STATUSES, NEXT_STATUS, otpMatches,
   PAST_STATUSES, SERVICE_AREA, statusLabel, TIER_IDS, TIERS,
 } from '../rideRules.js';
 
@@ -55,6 +56,7 @@ async function readTrip(body) {
 // Each side sees the other's name and the vehicle, never phone numbers (masked calling).
 const POPULATE = [{ path: 'driver', select: 'name vehicleModel vehiclePlate rating location' }, { path: 'user', select: 'name' }];
 // Past rides: no driver location, or a former passenger could keep following a driver after the trip.
+// Lists also leave out `route` (hundreds of map points per ride): only the active ride is drawn on a map.
 const POPULATE_PAST = [{ path: 'driver', select: 'name vehicleModel vehiclePlate rating' }, { path: 'user', select: 'name' }];
 const findRide = (filter, role) => {
   const q = Ride.findOne(filter).populate(POPULATE);
@@ -80,12 +82,12 @@ async function settleFare(ride) {
 }
 
 // Every status change after booking goes through here: one conditional update (so races have one winner), the
-// deviation flag only survives while the trip is monitored, the fare is settled on completion (before anyone is
-// told, so the message can say whether it was paid), and everyone concerned is told.
+// deviation and lost-GPS flags only survive while the trip is monitored, the fare is settled on completion (before
+// anyone is told, so the message can say whether it was paid), and everyone concerned is told.
 // Returns the updated ride, or null if `filter` missed.
 async function changeRide(filter, update) {
-  const deviated = MONITORED_STATUSES.includes(update.status) ? {} : { deviated: false };
-  const ride = await Ride.findOneAndUpdate(filter, { ...update, ...deviated }, { new: true });
+  const flags = MONITORED_STATUSES.includes(update.status) ? {} : { deviated: false, gpsLost: false };
+  const ride = await Ride.findOneAndUpdate(filter, { ...update, ...flags }, { new: true });
   if (!ride) return null;
   if (ride.status === 'completed') await settleFare(ride);
   rideChanged(ride._id);
@@ -98,6 +100,58 @@ export const releaseAcceptedRide = (driverId) => changeRide(
   { driver: driverId, status: 'driver_assigned' },
   { status: 'cancelled', cancel: { by: 'admin', reason: 'your driver is no longer available', at: new Date() } },
 );
+
+// Likewise a blocked passenger: no driver may be sent to her, but a ride already under way continues.
+export const releaseBookedRide = (userId) => changeRide(
+  { user: userId, status: { $in: ['requested', 'driver_assigned'] } },
+  { status: 'cancelled', cancel: { by: 'admin', reason: 'the passenger account is blocked', at: new Date() } },
+);
+
+// A warning about a ride: a notification for the passenger, a toast for the driver and the control room.
+async function rideAlert(ride, toPassenger, toOthers, alert) {
+  const event = { rideId: String(ride._id), text: toOthers, alert };
+  emit('passenger', ride.user, 'ride:alert', event);
+  emit('driver', ride.driver, 'ride:alert', event);
+  emitRole('admin', 'ride:alert', event);
+  await notifyUser(ride.user, toPassenger, { alert });
+}
+
+// Route checks rely on the driver's phone, so a driver who blocks location or closes the page would silently switch
+// them off. Run on a timer (index.js): raises one alert per started ride that has had no position for GPS_LOST_MS.
+export async function checkLostGps() {
+  try {
+    const cutoff = new Date(Date.now() - GPS_LOST_MS);
+    const waiting = { status: { $in: MONITORED_STATUSES }, gpsLost: { $ne: true }, startTime: { $lt: cutoff } };
+    const rides = await Ride.find(waiting).select('user driver');
+    const heard = await Driver.find({ _id: { $in: rides.map((r) => r.driver) }, locationAt: { $gte: cutoff } }).distinct('_id');
+    for (const ride of rides) {
+      if (heard.some((id) => id.equals(ride.driver))) continue;
+      const { modifiedCount } = await Ride.updateOne({ ...waiting, _id: ride._id }, { gpsLost: true });
+      if (modifiedCount) {
+        await rideAlert(ride, 'We lost your car\'s GPS signal, so route alerts are paused. Our control room has been notified. Use SOS if you feel unsafe.',
+          'GPS signal lost: the driver\'s phone has stopped sending its location. Route alerts are paused.', true);
+      }
+    }
+  } catch (err) {
+    console.error('[checkLostGps]', err);
+  }
+}
+
+// The driver decides when a trip has "arrived"; tapped far from the destination (or with no recent GPS to tell), the
+// passenger and the control room hear about it. The trip still moves on: GPS can be wrong and must not trap anyone.
+async function checkArrival(ride) {
+  try {
+    const d = await Driver.findById(ride.driver).select('location locationAt');
+    const known = d?.location?.lat != null && Date.now() - d.locationAt < GPS_LOST_MS;
+    const km = known ? distanceKm(d.location, ride.drop) : null;
+    if (known && km <= ARRIVED_MAX_KM) return;
+    const where = known ? `${km} km from the destination` : 'without sending the car\'s location';
+    await rideAlert(ride, `Your driver marked the trip as arrived ${where}. If you are not at your destination, use SOS.`,
+      `Trip marked as arrived ${where}.`, true);
+  } catch (err) {
+    console.error('[checkArrival]', err);
+  }
+}
 
 router.get('/tiers', (req, res) => res.json(TIERS));
 
@@ -129,7 +183,7 @@ router.get('/rides/active', eitherBlockedOk, async (req, res) => {
 
 router.get('/rides', either, async (req, res) => {
   const rides = await Ride.find({ [OWNER_FIELD[req.auth.role]]: req.auth.id, status: { $in: PAST_STATUSES } })
-    .populate(POPULATE_PAST).sort({ createdAt: -1 }).limit(50).lean();
+    .select('-route').populate(POPULATE_PAST).sort({ createdAt: -1 }).limit(50).lean();
   const mine = await Rating.find({ ride: { $in: rides.map((r) => r._id) }, ratedBy: req.auth.role }).lean();
   const byRide = new Map(mine.map((r) => [String(r.ride), r.stars]));
   res.json(rides.map((r) => ({ ...r, myRating: byRide.get(String(r._id)) ?? null })));
@@ -143,7 +197,7 @@ const assertCanDrive = async (id) => {
 
 router.get('/driver/requests', driver, async (req, res) => {
   await assertCanDrive(req.auth.id);
-  res.json(await Ride.find({ status: 'requested', declinedBy: { $ne: req.auth.id } }).populate(POPULATE).sort({ createdAt: 1 }).limit(20));
+  res.json(await Ride.find({ status: 'requested', declinedBy: { $ne: req.auth.id } }).select('-route').populate(POPULATE).sort({ createdAt: 1 }).limit(20));
 });
 
 router.post('/driver/rides/:id/accept', driver, async (req, res) => {
@@ -198,6 +252,7 @@ router.post('/rides/:id/status', requireRole('driver', { blockedOk: true }), asy
     { status, ...(status === 'completed' ? { endTime: new Date() } : {}) },
   );
   if (!ride) throw new HttpError(409, `Ride must be "${statusLabel(from)}" to move to "${statusLabel(status)}"`);
+  if (status === 'arrived') checkArrival(ride);
   res.json(await findRide({ _id: id }, 'driver'));
 });
 
@@ -261,7 +316,7 @@ router.post('/rides/:id/messages', eitherBlockedOk, async (req, res) => {
 });
 
 router.get('/admin/rides', admin, async (req, res) => {
-  res.json(await Ride.find({ status: { $in: ACTIVE_STATUSES } })
+  res.json(await Ride.find({ status: { $in: ACTIVE_STATUSES } }).select('-route')
     .populate([{ path: 'driver', select: 'name vehicleModel vehiclePlate location' }, { path: 'user', select: 'name' }])
     .sort({ createdAt: -1 }).limit(200));
 });
@@ -285,9 +340,13 @@ router.post('/admin/rides/:id/cancel', admin, async (req, res) => {
 export async function driverLocation(auth, data) {
   if (auth.role !== 'driver') throw new HttpError(403, 'Only drivers send location');
   const loc = validate(data, POINT);
-  await Driver.updateOne({ _id: auth.id }, { location: loc });
+  await Driver.updateOne({ _id: auth.id }, { location: loc, locationAt: new Date() });
   const ride = await Ride.findOne({ driver: auth.id, status: { $in: DRIVER_BUSY_STATUSES } });
   if (!ride) return;
+
+  if (ride.gpsLost && (await Ride.updateOne({ _id: ride._id, gpsLost: true }, { gpsLost: false })).modifiedCount) {
+    await rideAlert(ride, 'Your car\'s GPS signal is back.', 'GPS signal is back.', false);
+  }
 
   let { deviated } = ride;
   let offM = 0;
@@ -299,7 +358,7 @@ export async function driverLocation(auth, data) {
     deviated = offM > DEVIATION_M;
     // Flip the flag atomically so a burst of GPS points raises exactly one alert.
     flipped = deviated !== ride.deviated
-      && (await Ride.updateOne({ _id: ride._id, deviated: !deviated }, { deviated })).modifiedCount === 1;
+      && (await Ride.updateOne({ _id: ride._id, deviated: !deviated }, { deviated, ...(deviated ? { wasDeviated: true } : {}) })).modifiedCount === 1;
   }
   const payload = { rideId: String(ride._id), ...loc, deviated };
   emit('passenger', ride.user, 'driver:location', payload);

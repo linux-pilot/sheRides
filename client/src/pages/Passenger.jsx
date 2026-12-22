@@ -6,7 +6,7 @@ import { Messages } from '../components/Chat.jsx';
 import { SupportTickets } from '../components/Tickets.jsx';
 import { FaqPage } from '../components/Faq.jsx';
 import { localEmit, request, setSessionName, useAction, useApi, useLive } from '../api.js';
-import { MAX_CONTACTS, MAX_PLACES, OTP_PENDING, PHONE_PATTERN, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
+import { MAX_CONTACTS, MAX_PLACES, OTP_PENDING, NAME_INPUT, PHONE_INPUT, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
 
 const RIDE_EVENTS = ['ride:update'];
 const SAFETY_TIPS = [
@@ -38,7 +38,7 @@ function useActiveRide() {
   const ride = active.data;
   useLive(({ type, data }) => {
     if (type === 'driver:location' && ride && data.rideId === ride._id) setCar(data);
-    if (type === 'deviation:alert' && ride && data.rideId === ride._id) active.reload();
+    if ((type === 'deviation:alert' || type === 'ride:alert') && ride && data.rideId === ride._id) active.reload();
   });
   return { ...active, ride, car: ride && liveCar(ride, car) };
 }
@@ -278,6 +278,11 @@ function LiveTracking() {
   }
   const current = RIDE_STATES.indexOf(ride.status);
   const deviated = car?.deviated ?? ride.deviated;
+  // The radar needs the driver's GPS and a road route (a 2-point route means the road router was down at booking).
+  const radar = deviated ? 'Off route — alert sent'
+    : ride.gpsLost ? 'Paused — no GPS signal from the car'
+    : ride.route?.length > 2 ? `On${config.data ? ` · alerts if > ${config.data.deviationM} m off route` : ''}`
+    : 'Off — no road route for this trip';
   return (
     <>
       <PageHead title="Live tracking" sub={`${ride.pickup.address} → ${ride.drop.address}`} />
@@ -307,8 +312,8 @@ function LiveTracking() {
             <div><strong>Live trip sharing</strong><div className="muted small">{sharing ? `Emailing updates to ${contacts} contact${contacts === 1 ? '' : 's'}` : 'Off'}</div></div>
           </div>
           <div className="row">
-            <div className="stat-icon" style={deviated ? { color: 'var(--sos)' } : undefined}><Icon name="route" /></div>
-            <div><strong>Deviation radar</strong><div className="muted small">{deviated ? 'Off route — alert sent' : `On${config.data ? ` · alerts if > ${config.data.deviationM} m off route` : ''}`}</div></div>
+            <div className="stat-icon" style={deviated || ride.gpsLost ? { color: 'var(--sos)' } : undefined}><Icon name="route" /></div>
+            <div><strong>Deviation radar</strong><div className="muted small">{radar}</div></div>
           </div>
           <div className="row">
             <div className="stat-icon"><Icon name={ride.startTime ? 'check' : 'shield'} /></div>
@@ -482,7 +487,7 @@ function Safety() {
     ['Route deviation radar', cfg ? `Alerts you + control room above ${cfg.deviationM} m` : 'Alerts you + control room', true],
     ['Geo-fence', cfg ? `Every ride, all day · pickup and drop within ${cfg.serviceArea.radiusKm} km of ${cfg.serviceArea.name}` : 'Every ride, all day', true],
     ['Live trip sharing', sharing ? 'Contacts get email updates' : 'Turned off in Settings', sharing],
-    ['Masked chat & calls', 'Your number is never shared', true],
+    ['Private chat', 'Your number is never shared', true],
   ];
   return (
     <>
@@ -502,9 +507,9 @@ function Safety() {
             </ul>
           )}
           <form onSubmit={add} className="grid g2" style={{ gap: '.5rem', marginTop: '1rem' }}>
-            {field('name', { placeholder: 'Name', maxLength: 60 })}
+            {field('name', { ...NAME_INPUT, placeholder: 'Name', maxLength: 60 })}
             {field('relation', { placeholder: 'Relation', maxLength: 30 })}
-            {field('phone', { placeholder: 'Phone', type: 'tel', pattern: PHONE_PATTERN })}
+            {field('phone', { ...PHONE_INPUT, placeholder: 'Phone' })}
             {field('email', { placeholder: 'Email', type: 'email', maxLength: 120 })}
             <button className="btn btn-primary" style={{ gridColumn: '1 / -1' }} disabled={adding || list.length >= MAX_CONTACTS}><Icon name="plus" /> Add contact</button>
           </form>
@@ -594,10 +599,10 @@ function Profile() {
       <div className="grid g2">
         <Card title="Personal details">
           <form onSubmit={saveProfile}>
-            <div className="row" style={{ marginBottom: '1rem' }}><div className="avatar" style={{ width: 64, height: 64, fontSize: '1.5rem' }}>{user.name[0]}</div><Badge value="approved" label="Verified woman rider" /></div>
-            <div className="field"><label htmlFor="pn">Name</label><input id="pn" name="name" defaultValue={user.name} required maxLength={80} /></div>
+            <div className="row" style={{ marginBottom: '1rem' }}><div className="avatar" style={{ width: 64, height: 64, fontSize: '1.5rem' }}>{user.name[0]}</div><Badge value="approved" label="Passenger" /></div>
+            <div className="field"><label htmlFor="pn">Name</label><input id="pn" name="name" defaultValue={user.name} required {...NAME_INPUT} /></div>
             <div className="field"><label htmlFor="pe">Email</label><input id="pe" type="email" value={user.email} readOnly disabled /></div>
-            <div className="field"><label htmlFor="pp">Phone</label><input id="pp" name="phone" type="tel" defaultValue={user.phone} required pattern={PHONE_PATTERN} /></div>
+            <div className="field"><label htmlFor="pp">Phone</label><input id="pp" name="phone" defaultValue={user.phone} required {...PHONE_INPUT} /></div>
             <button className="btn btn-primary" disabled={busy}>Save changes</button>
           </form>
         </Card>

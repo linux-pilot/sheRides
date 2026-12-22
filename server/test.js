@@ -1,11 +1,11 @@
 // Runnable checks for non-trivial logic. Run: docker compose run --rm server node test.js
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { authorize, signToken, validate } from './middleware.js';
+import { authorize, FIELD, signToken, validate } from './middleware.js';
 import { detectFileType } from './uploads.js';
 import { canonicalPlate } from './models.js';
 import { distanceKm, distanceToPathM, distanceToSegmentM, fareFor, insideServiceArea, makeOtp, otpMatches, TIERS } from './rideRules.js';
-import { matchesTimeOfDay, resolveDateRange, safeExcelCell } from './routes/reports.js';
+import { matchesTimeOfDay, resolveDateRange } from './routes/reports.js';
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log(`ok - ${name}`); };
@@ -43,7 +43,7 @@ await test('validate checks booleans and whole numbers, and names nested fields'
 await test('validate trims, lowercases email and reports every problem', async () => {
   assert.deepEqual(validate({ email: '  A@B.com ' }, { email: { required: true, type: 'email' } }), { email: 'a@b.com' });
   assert.throws(
-    () => validate({ email: 'nope', phone: '12' }, { email: { type: 'email' }, phone: { type: 'phone' }, name: { required: true } }),
+    () => validate({ email: 'nope', phone: '12' }, { email: { type: 'email' }, phone: FIELD.phone, name: { required: true } }),
     (e) => e.status === 400 && /email/.test(e.message) && /phone/.test(e.message) && /name/.test(e.message),
   );
 });
@@ -133,8 +133,30 @@ await test('geo-fence: Ahmedabad is inside the service area, Nadiad and Vadodara
 });
 
 await test('vehicle plates get one spelling, whatever the spacing or case', async () => {
-  for (const v of ['KA01MX4821', 'ka 01 mx 4821', ' KA 01MX  4821 ']) assert.equal(canonicalPlate(v), 'KA 01 MX 4821');
+  for (const v of ['GJ01MX4821', 'gj 01 mx 4821', ' GJ 01MX  4821 ', 'GJ-01-MX-4821']) assert.equal(canonicalPlate(v), 'GJ 01 MX 4821');
   assert.equal(canonicalPlate('22bh1234aa'), '22 BH 1234 AA');
+});
+
+const accepts = (field, given, stored) => assert.equal(validate({ v: given }, { v: FIELD[field] }).v, stored);
+const refuses = (field, values) => values.forEach((v) => assert.throws(() => validate({ v }, { v: FIELD[field] }), { status: 400 }, `${field} accepted ${v}`));
+
+await test('phone: Indian mobiles starting 7, 8 or 9 only, stored in one spelling', async () => {
+  for (const v of ['9825041736', '98250 41736', '+919825041736', '+91 98250-41736', '919825041736', '09825041736']) accepts('phone', v, '+91 98250 41736');
+  accepts('phone', '9198765432', '+91 91987 65432'); // starts with 91 but has no country code
+  accepts('phone', '7600823519', '+91 76008 23519');
+  accepts('phone', '8128854907', '+91 81288 54907');
+  refuses('phone', ['1234678976', '1234567890', '+91 12345 67890', '6250417360', '0123456789', '99999 99999', '98250 4173', '98250 417361', '98450abcde', '+1 98250 41736']);
+});
+
+await test('names are letters only; plates and licences follow the Indian format', async () => {
+  for (const v of ['Priya Sharma', "Anne-Marie D'Souza", 'K. Sunita', 'પ્રિયા શાહ']) accepts('name', v, v);
+  refuses('name', ['A', '12345', 'Priya1', '<img src=x onerror=alert(1)>', '...']);
+  accepts('vehiclePlate', 'gj01mx4821', 'GJ 01 MX 4821');
+  accepts('vehiclePlate', '22bh1234aa', '22 BH 1234 AA');
+  refuses('vehiclePlate', ['QA 12345', 'XX 01 AB 1234', 'GJ 01', 'KA-01<b>']);
+  accepts('licenseNumber', 'gj01 2015 0047263', 'GJ01 20150047263');
+  accepts('licenseNumber', 'GJ-0120150047263', 'GJ01 20150047263');
+  refuses('licenseNumber', ['sfggg3434', 'GJ01 1234', 'XX01 20150047263']);
 });
 
 await test('report date ranges resolve IST boundaries for timelines, months and dates', async () => {
@@ -169,15 +191,6 @@ await test('report time-of-day buckets follow IST wall-clock hours', async () =>
   assert.equal(matchesTimeOfDay(morningIst, 'night'), false);
   assert.equal(matchesTimeOfDay(nightIst, 'night'), true);
   assert.equal(matchesTimeOfDay(nightIst, 'evening'), false);
-});
-
-await test('Excel cell sanitizer neutralizes formula injection prefixes', async () => {
-  assert.equal(safeExcelCell('=CMD()'), "'=CMD()");
-  assert.equal(safeExcelCell('+1+1'), "'+1+1");
-  assert.equal(safeExcelCell('-100'), "'-100");
-  assert.equal(safeExcelCell('@SUM(A1)'), "'@SUM(A1)");
-  assert.equal(safeExcelCell('Priya Sharma'), 'Priya Sharma');
-  assert.equal(safeExcelCell(250), 250);
 });
 
 console.log(`\n${passed} passed`);

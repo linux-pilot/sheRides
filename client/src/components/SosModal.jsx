@@ -20,6 +20,7 @@ const currentPosition = (ms = 3000) => new Promise((resolve) => {
 export function SosModal({ role, onClose }) {
   const me = useApi(role === 'passenger' ? '/me' : null);
   const [sos, setSos] = useState(null);
+  const live = useApi(sos ? '/sos/active' : null, { on: ['sos:mail'] }); // were the contacts really emailed?
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -60,6 +61,7 @@ export function SosModal({ role, onClose }) {
       await request(`/sos/${sos._id}/resolve`, { method: 'POST' });
       onClose();
     } catch (err) {
+      if (err.status === 404) return onClose(); // already closed by the control room or in another tab
       setError(err.message);
       setBusy(false);
     }
@@ -67,6 +69,7 @@ export function SosModal({ role, onClose }) {
 
   const contacts = me.data?.user?.emergencyContacts || [];
   const sent = !!sos;
+  const emailed = live.data?.contactsEmailed ?? sos?.contactsEmailed; // undefined while still sending
   return (
     <div className="overlay" role="alertdialog" aria-modal="true" aria-labelledby="sos-title" aria-describedby="sos-desc">
       <div className="modal">
@@ -78,15 +81,16 @@ export function SosModal({ role, onClose }) {
             : 'Your location and trip details go to the SheRides control room.'}
         </p>
         {error && <div className="error" role="alert">{error}</div>}
+        {emailed === false && contacts.length > 0 && <div className="error" role="alert">We could not email all of your emergency contacts. Call them or 112 now.</div>}
         <ul className="list">
           {contacts.map((c) => (
             <li key={c._id}>
               <div className="avatar">{c.name[0]}</div>
-              <div className="grow"><strong>{c.name}</strong><div className="muted small">{c.relation} · {c.email}</div></div>
-              {sent ? <Badge value="completed" label="Emailed" /> : <Badge value="pending" label="Sending…" />}
+              <div className="grow"><strong>{c.name}</strong><div className="muted small">{c.relation} · {emailed === false ? <a href={`tel:${c.phone}`}>{c.phone}</a> : c.email}</div></div>
+              {emailed === true ? <Badge value="completed" label="Emailed" /> : emailed === false ? <Badge value="cancelled" label="Not confirmed" /> : <Badge value="pending" label="Sending…" />}
             </li>
           ))}
-          {role === 'passenger' && me.data && !contacts.length && <li className="muted small">No emergency contacts saved — add them in Safety centre.</li>}
+          {role === 'passenger' && me.data && !contacts.length && <li className="muted small">No emergency contacts saved, so nobody was emailed. Call 112 if you are in danger.</li>}
           <li>
             <div className="avatar" style={{ background: 'var(--sos)', color: '#fff' }}><Icon name="shield" size={18} /></div>
             <div className="grow"><strong>SheRides control room</strong><div className="muted small">Admin team, live</div></div>
