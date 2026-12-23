@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { Empty, fmtDate, Message, Screen, Section, State } from './ui.jsx';
 import { FaqList } from './Faq.jsx';
 import { request, useAction, useApi } from '../api.js';
-import { TICKET_CATEGORIES } from '../constants.js';
+import { MAX_TEXT, TICKET_CATEGORIES } from '../../../shared/rules.mjs';
 
 const BLANK = { subject: '', category: 'Ride', message: '' };
 
 export function Help({ back }) {
-  const { data, loading, error, setData } = useApi('/tickets', { on: ['ticket:update'] });
+  const { data, loading, error, setData } = useApi('/tickets');
   const [form, setForm] = useState(BLANK);
   const { run, busy, msg } = useAction();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
@@ -39,8 +39,8 @@ export function Help({ back }) {
         <p className="muted">For a trip you took, say which one. We usually reply within a few hours.</p>
         <form onSubmit={submit} className="stack">
           <div><label htmlFor="tc">What is it about?</label><select id="tc" value={form.category} onChange={set('category')}>{TICKET_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
-          <div><label htmlFor="ts">Subject</label><input id="ts" required maxLength={120} value={form.subject} onChange={set('subject')} /></div>
-          <div><label htmlFor="tm">What happened?</label><textarea id="tm" rows={4} required maxLength={1000} value={form.message} onChange={set('message')} /></div>
+          <div><label htmlFor="ts">Subject</label><input id="ts" required maxLength={MAX_TEXT.ticketSubject} value={form.subject} onChange={set('subject')} /></div>
+          <div><label htmlFor="tm">What happened?</label><textarea id="tm" rows={4} required maxLength={MAX_TEXT.ticketMessage} value={form.message} onChange={set('message')} /></div>
           <Message msg={msg} />
           <button className="btn btn-go" disabled={busy}>{busy ? 'Sending…' : 'Send'}</button>
         </form>

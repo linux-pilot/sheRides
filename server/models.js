@@ -3,7 +3,10 @@
 // ride cancellation live inside their parent document. Ride history is a query, not a table.
 import mongoose from 'mongoose';
 import bcrypt from 'bcrypt';
-import { ACTIVE_STATUSES, DRIVER_BUSY_STATUSES, RIDE_STATUS, TIER_IDS } from './rideRules.js';
+import {
+  ACTIVE_STATUSES, COMPLAINT_STATUS, DOC_TYPES, DRIVER_BUSY_STATUSES, MAX_TEXT, REVIEW_STATUS, RIDE_STATUS, TICKET_STATUS, TIER_IDS,
+} from '../shared/rules.mjs';
+import { canonicalPlate } from './validation.js';
 
 const { Schema, model } = mongoose;
 const ref = (name, required = false) => ({ type: Schema.Types.ObjectId, ref: name, required });
@@ -14,11 +17,7 @@ const point = { lat: Number, lng: Number };
 const password = { type: String, required: true, select: false };
 const email = { type: String, required: true, unique: true, lowercase: true, trim: true };
 export const ACCOUNT_STATUS = ['active', 'blocked'];
-export const REVIEW_STATUS = ['pending', 'approved', 'rejected'];
 export const AVAILABILITY = ['online', 'offline'];
-export const TICKET_STATUS = ['open', 'in_progress', 'resolved'];
-export const COMPLAINT_STATUS = ['open', 'investigating', 'resolved'];
-export const CHAT_MAX = 500;
 const accountOpts = { ...opts, toJSON: { transform: (doc, { password: _, __v, ...rest }) => rest } };
 export const hashPassword = (plain) => bcrypt.hash(plain, 10);
 
@@ -49,15 +48,6 @@ export const User = model('User', new Schema({
   deletedAt: Date, // she deleted her account: personal details are wiped, the row stays for trip and safety records
 }, accountOpts), 'users');
 
-// One spelling per plate so the unique index catches "GJ01MX4821" vs "gj 01 mx 4821":
-// uppercase, spaces only between letter/digit groups → "GJ 01 MX 4821".
-export const canonicalPlate = (v) => (typeof v === 'string'
-  ? v.replace(/[\s-]+/g, '').toUpperCase().replace(/([A-Z])(?=\d)/g, '$1 ').replace(/(\d)(?=[A-Z])/g, '$1 ')
-  : v);
-
-export const LICENCE = 'Driving licence';
-export const DOC_TYPES = [LICENCE, 'Vehicle RC', 'Aadhaar (KYC)', 'Insurance'];
-
 export const Driver = model('Driver', new Schema({
   name: { type: String, required: true },
   email,
@@ -74,7 +64,7 @@ export const Driver = model('Driver', new Schema({
   status: { type: String, enum: ACCOUNT_STATUS, default: 'active' }, // beyond the report: admin block, as for users
   documents: [{ type: { type: String, enum: DOC_TYPES }, path: String, status: { type: String, enum: REVIEW_STATUS, default: 'pending' } }],
   location: point,
-  locationAt: Date, // when `location` was received
+  locationAt: Date,
   deletedAt: Date, // as for users: personal details and documents are wiped, the row stays for trip and safety records
 }, accountOpts), 'drivers');
 
@@ -93,7 +83,7 @@ const rideSchema = new Schema({
   otp: { type: String, match: /^\d{6}$/, select: false },
   otpAttempts: { type: Number, default: 0, select: false },
   declinedBy: { type: [ref('Driver')], select: false },
-  acceptedAt: Date, // for the passenger's average wait
+  acceptedAt: Date,
   deviated: { type: Boolean, default: false }, // driver currently more than DEVIATION_M off the planned route
   wasDeviated: { type: Boolean, default: false }, // went off route at least once: kept after the trip, for reports
   gpsLost: { type: Boolean, default: false }, // started, but no driver position for GPS_LOST_MS
@@ -156,7 +146,7 @@ export const Rating = model('Rating', new Schema({
 export const RideMessage = model('RideMessage', new Schema({
   ride: ref('Ride', true),
   sender: { type: String, enum: ['passenger', 'driver'], required: true },
-  message: { type: String, required: true, maxlength: CHAT_MAX },
+  message: { type: String, required: true, maxlength: MAX_TEXT.chat },
   sentAt: { type: Date, default: Date.now },
 }, opts), 'ridemessages');
 
@@ -179,4 +169,7 @@ export const Payment = model('Payment', new Schema({
 export const ACCOUNT_MODEL = { passenger: User, driver: Driver, admin: Admin, support: SupportTeam };
 export const ROLES = Object.keys(ACCOUNT_MODEL);
 // Which field of a ride, SOS alert or ticket points at the passenger or driver it belongs to.
-export const OWNER_FIELD = { passenger: 'user', driver: 'driver' };
+const OWNER_FIELD = { passenger: 'user', driver: 'driver' };
+// Filter for the records of whoever is signed in.
+export const ownedBy = ({ role, id }) => ({ [OWNER_FIELD[role]]: id });
+export const isDuplicate = (err) => err.code === 11000; // a unique index refused the write

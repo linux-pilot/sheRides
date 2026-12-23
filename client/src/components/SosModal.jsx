@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, firstName, Icon } from './ui.jsx';
-import { liveSend, request, useApi } from '../api.js';
+import { liveSend, request, useApi, useLive } from '../api.js';
 
 // Browser location once, or null after `ms`. The hard timer matters: the geolocation `timeout` does not
 // count time spent on an unanswered permission prompt, and SOS must never wait on that.
@@ -18,9 +18,10 @@ const currentPosition = (ms = 3000) => new Promise((resolve) => {
 // the admin control room. While open, the browser streams its location every 15 s.
 // ponytail: the police are not called for her: "Call 112" dials from her own phone. Upgrade path is Twilio.
 export function SosModal({ role, onClose }) {
-  const me = useApi(role === 'passenger' ? '/me' : null);
+  const me = useApi(role === 'passenger' ? '/me' : null, { keepScreen: true });
   const [sos, setSos] = useState(null);
-  const live = useApi(sos ? '/sos/active' : null, { on: ['sos:mail'] }); // were the contacts really emailed?
+  const live = useApi(sos ? '/sos/active' : null, { keepScreen: true }); // were the contacts really emailed?
+  useLive(({ type }) => { if (type === 'sos:mail') live.reload(); });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const title = useRef(null);
@@ -31,7 +32,7 @@ export function SosModal({ role, onClose }) {
     (async () => {
       const loc = await currentPosition();
       try {
-        const alert = await request('/sos', { method: 'POST', body: loc || {} });
+        const alert = await request('/sos', { method: 'POST', body: loc || {}, keepScreen: true });
         if (alive) setSos(alert);
       } catch (err) {
         if (alive) setError(`${err.message}. Call 112 now.`);
@@ -55,7 +56,7 @@ export function SosModal({ role, onClose }) {
     if (!sos) return onClose();
     setBusy(true);
     try {
-      await request(`/sos/${sos._id}/resolve`, { method: 'POST' });
+      await request(`/sos/${sos._id}/resolve`, { method: 'POST', keepScreen: true });
       onClose();
     } catch (err) {
       if (err.status === 404) return onClose(); // already closed by the control room or in another tab

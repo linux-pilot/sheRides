@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ago, Avatar, Empty, firstName, fmtDate, inr, Message, sentence, State, Two } from '../components/ui.jsx';
+import { ago, Avatar, Empty, firstName, fmtDate, Message, State, Two } from '../components/ui.jsx';
 import { request, useAction, useApi } from '../api.js';
+import { inr, MAX_TEXT, STATUS_LABEL } from '../../../shared/rules.mjs';
 
-const LIVE = { on: ['ticket:update'] };
 const personOf = (t) => t.user || t.driver || { name: 'Deleted account' };
 const roleOf = (t) => (t.driver ? 'Driver' : 'Passenger');
 
@@ -21,12 +21,11 @@ function quickReplies(t, info) {
 }
 
 function Desk({ solved = false }) {
-  const tickets = useApi(`/tickets?status=${solved ? 'resolved' : 'all'}`, LIVE);
+  const tickets = useApi(`/tickets?status=${solved ? 'resolved' : 'all'}`);
   const team = useApi('/support/team');
   const [sel, setSel] = useState(null);
   const [draft, setDraft] = useState('');
-  const { run, busy, msg, setMsg } = useAction();
-  // Longest wait first; tickets that already have an answer come after those that do not.
+  const { run, busy, msg, clear } = useAction();
   const shown = (tickets.data || []).filter((t) => (t.status === 'resolved') === solved)
     .sort((a, b) => (solved ? new Date(b.updatedAt) - new Date(a.updatedAt) : !!a.response - !!b.response || new Date(a.createdAt) - new Date(b.createdAt)));
   const t = shown.find((x) => x._id === sel);
@@ -49,7 +48,7 @@ function Desk({ solved = false }) {
         {!tickets.data && <Empty loading={tickets.loading} error={tickets.error} />}
         <ul className="queue">
           {shown.map((x) => (
-            <li key={x._id}><button type="button" aria-pressed={x === t} onClick={() => { setSel(x._id); setMsg({ error: '', ok: '' }); }}>
+            <li key={x._id}><button type="button" aria-pressed={x === t} onClick={() => { setSel(x._id); clear(); }}>
               <span className="top"><span>{x.subject}</span><time>{ago(x.createdAt)}</time></span>
               <span className="sub">{personOf(x).name}, {roleOf(x).toLowerCase()}{x.response && !solved ? '. Answered, kept open' : ''}</span></button></li>
           ))}
@@ -72,7 +71,7 @@ function Desk({ solved = false }) {
               <>
                 <div className="chips">{quickReplies(t, info).map(([name, reply]) => <button key={name} type="button" className="chip" onClick={() => setDraft(reply)}>{name}</button>)}</div>
                 <div><label htmlFor="rep">Your reply</label>
-                  <textarea id="rep" rows={6} maxLength={1000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                  <textarea id="rep" rows={6} maxLength={MAX_TEXT.ticketReply} value={draft} onChange={(e) => setDraft(e.target.value)} />
                   {t.response && <p className="muted small">{firstName(who)} sees only your latest reply.</p>}</div>
                 <div className="row wrap">
                   <button className="btn btn-go" disabled={busy || !text} onClick={() => update({ response: text, status: 'resolved' }, `Sent to ${firstName(who)} and marked solved.`)}>Send and mark solved</button>
@@ -102,7 +101,7 @@ function Desk({ solved = false }) {
               <ul className="lines">
                 {info.rides.map((r) => (
                   <li key={r._id}><Two title={`${r.pickup.address} to ${r.drop.address}`}>{fmtDate(r.createdAt)}{t.user && r.driver ? `, with ${r.driver.name}, ${r.driver.vehiclePlate}` : ''}</Two>
-                    <span style={{ textAlign: 'right' }}>{r.charged ? <strong>{inr(r.charged)}</strong> : <State value={r.status} label={r.status === 'cancelled' ? 'Cancelled, not charged' : sentence(r.status)} />}</span></li>
+                    <span style={{ textAlign: 'right' }}>{r.charged ? <strong>{inr(r.charged)}</strong> : <State value={r.status} label={r.status === 'cancelled' ? 'Cancelled, not charged' : STATUS_LABEL[r.status]} />}</span></li>
                 ))}
               </ul>
             )}
@@ -114,7 +113,7 @@ function Desk({ solved = false }) {
 }
 
 function useSupportCounts() {
-  const t = useApi('/tickets?status=open', LIVE);
+  const t = useApi('/tickets?status=open');
   return { '': t.data?.length || 0 };
 }
 

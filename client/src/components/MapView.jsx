@@ -1,14 +1,8 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { metres, MONITORED_STATUSES, SERVICE_AREA } from '../../../shared/rules.mjs';
 
-const AHMEDABAD = [23.0225, 72.5714]; // shown until markers, a route or the fence decide the view
-
-// Straight-line metres between two {lat,lng} points; close enough at city scale.
-export function metres(a, b) {
-  const x = (b.lng - a.lng) * Math.cos((a.lat * Math.PI) / 180);
-  return Math.hypot(x, b.lat - a.lat) * 111320;
-}
 // Where the car is along the planned route: index of the nearest route point, and the share of the way still to go.
 export function progress(route, car) {
   if (!car || !(route?.length > 1)) return null;
@@ -22,12 +16,18 @@ export function progress(route, car) {
 export const liveCar = (ride, live) => (live?.rideId === ride._id ? live
   : ride.driver?.location?.lat != null ? { ...ride.driver.location, deviated: ride.deviated } : null);
 
-// Pickup and drop pins plus the car (red while off route) for one trip.
-export const tripMarkers = ({ pickup, drop }, car, carLabel) => [
+const tripMarkers = ({ pickup, drop }, car, carLabel) => [
   { pos: [pickup.lat, pickup.lng], kind: 'pickup', label: `Pick up: ${pickup.address}` },
   { pos: [drop.lat, drop.lng], kind: 'drop', label: `Drop: ${drop.address}` },
   ...(car?.lat != null ? [{ pos: [car.lat, car.lng], kind: car.deviated ? 'sos' : 'car', label: carLabel }] : []),
 ];
+
+// MapView props for one trip: its pins, its route and how far along it the car is.
+export const tripView = (trip, car, carLabel) => ({
+  markers: tripMarkers(trip, car, carLabel),
+  route: trip.route,
+  from: MONITORED_STATUSES.includes(trip.status) && !car?.deviated ? progress(trip.route, car)?.from : 0,
+});
 
 const pinIcon = (kind) => L.divIcon({ className: '', html: `<div class="pin ${kind}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
 
@@ -46,7 +46,7 @@ export function MapView({ markers = [], route, from = 0, circle, wheel = false, 
   const fit = (b, options) => { bounds.current = [b, { ...options, animate: false }]; map.current.fitBounds(...bounds.current); };
 
   useEffect(() => {
-    map.current = L.map(el.current, { scrollWheelZoom: wheel }).setView(AHMEDABAD, 13);
+    map.current = L.map(el.current, { scrollWheelZoom: wheel }).setView(SERVICE_AREA.center, 13); // until markers, a route or the fence decide the view
     fitted.current = ''; // a new map (e.g. StrictMode remount) has not been fitted yet
     map.current.on('dragstart', () => { bounds.current = null; });
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {

@@ -1,30 +1,26 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Avatar, Bars, Code, Empty, firstName, fmtDate, Icon, inr, Message, minutes, Plate, Screen, Section, Stars, StarInput, State, Two,
+  Avatar, Bars, Code, Empty, firstName, fmtDate, Icon, Message, minutes, Plate, Screen, Section, Stars, StarInput, State, Two,
 } from '../components/ui.jsx';
-import { liveCar, metres, progress, tripMarkers } from '../components/MapView.jsx';
+import { liveCar, progress, tripView } from '../components/MapView.jsx';
 import { useShowMap, useSignOut } from '../components/Shell.jsx';
 import { CallButton, Messages } from '../components/Chat.jsx';
 import { Help } from '../components/Tickets.jsx';
 import { DeleteAccount } from '../components/DeleteAccount.jsx';
 import { liveSend, openFile, request, uploadDocument, useAction, useApi, useLive } from '../api.js';
-import { KYC_TYPES, MONITORED, NEXT_STATUS, PHONE_INPUT, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../constants.js';
+import { PHONE_INPUT, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../forms.js';
+import { DEVIATION_M, DOC_TYPES, hasRoadRoute, inr, LICENCE, metres, MONITORED_STATUSES, NEXT_STATUS } from '../../../shared/rules.mjs';
 
-const RIDE_EVENTS = ['ride:update'];
-
-// True while the demo simulator drives the car, so the phone's real GPS does not fight it.
-let simulating = false;
-
-// While signed in, drivers share their real GPS position every 5 s (paused while the demo simulator drives).
+// While signed in, drivers share their real GPS position every 5 s.
 // watchPosition stays silent while the car stands still, so a fix is also sent every 30 s: the server treats two
 // silent minutes as lost GPS and alerts the passenger and the control room.
-function useDriverGps() {
+function useDriverGps(on) {
   useEffect(() => {
-    if (!navigator.geolocation) return undefined;
+    if (!on || !navigator.geolocation) return undefined;
     let last = 0;
     const send = (p) => {
-      if (simulating || Date.now() - last < 5000) return;
+      if (Date.now() - last < 5000) return;
       last = Date.now();
       liveSend('driver:location', { lat: p.coords.latitude, lng: p.coords.longitude });
     };
@@ -32,7 +28,7 @@ function useDriverGps() {
     const watch = navigator.geolocation.watchPosition(send, () => {}, options);
     const beat = setInterval(() => navigator.geolocation.getCurrentPosition(send, () => {}, { ...options, timeout: 20000 }), 30000);
     return () => { navigator.geolocation.clearWatch(watch); clearInterval(beat); };
-  }, []);
+  }, [on]);
 }
 
 // Point at fraction t (0–1) along a path, measured by distance.
@@ -52,12 +48,12 @@ function along(path, t) {
 // Demo GPS: drives the car along the planned route (optionally with a detour) and streams it over the
 // WebSocket exactly like real GPS, so route-deviation alerts can be shown without leaving the room.
 // ponytail: demo control for the viva; real trips use the phone's GPS (useDriverGps).
+const DETOUR_M = DEVIATION_M + 400; // far enough off to raise the alert
 function useSimulator(ride, setCar) {
   const [mode, setMode] = useState(null); // null | 'route' | 'detour'
   const step = useRef(0);
   useEffect(() => {
     if (!mode || !ride) return undefined;
-    simulating = true;
     const path = ride.route;
     // Unit vector (in metres east/north) at right angles to the trip, so a detour leaves the route
     // whichever way the trip runs (a fixed "north" push would slide along a north-bound route).
@@ -71,15 +67,14 @@ function useSimulator(ride, setCar) {
       step.current = Math.min(step.current + 1, 20);
       const t = step.current / 20;
       const [lat, lng] = along(path, t);
-      // Detour pushes the car ~900 m sideways through the middle of the trip.
-      const side = mode === 'detour' ? Math.sin(Math.PI * t) * 900 : 0;
+      const side = mode === 'detour' ? Math.sin(Math.PI * t) * DETOUR_M : 0;
       const point = { lat: lat + (side * dx) / len / ky, lng: lng - (side * dy) / len / kx };
       liveSend('driver:location', point);
       setCar((c) => ({ ...c, ...point, rideId: ride._id }));
     };
     tick();
     const timer = setInterval(tick, 1500);
-    return () => { clearInterval(timer); simulating = false; };
+    return () => clearInterval(timer);
   }, [mode, ride?._id]);
   const start = (m) => { step.current = 0; setMode(m); };
   return { mode, start, stop: () => setMode(null) };
@@ -91,21 +86,20 @@ const DriveContext = createContext(null);
 const useDrive = () => useContext(DriveContext);
 
 function DriveProvider({ children }) {
-  const me = useApi('/me', { on: ['driver:update'] }); // admin approvals arrive live
-  const active = useApi('/rides/active', { on: RIDE_EVENTS });
-  const earnings = useApi('/driver/earnings', { on: RIDE_EVENTS });
+  const me = useApi('/me');
+  const active = useApi('/rides/active');
+  const earnings = useApi('/driver/earnings');
   const user = me.data?.user;
   const approved = user?.verificationStatus === 'approved';
   const online = approved && user.availability === 'online';
   const ride = active.data;
-  const requests = useApi(online && !ride ? '/driver/requests' : null, { on: ['ride:request'] });
+  const requests = useApi(online && !ride ? '/driver/requests' : null);
   const [carAt, setCarAt] = useState(null);
   const [finished, setFinished] = useState(null); // the trip she has just completed, until she moves on
   const sim = useSimulator(ride, setCarAt);
-  useDriverGps();
+  useDriverGps(!sim.mode); // the demo drive must not fight the phone's real position
   useLive(({ type, data }) => {
     if (type === 'deviation:alert' && ride && data.rideId === ride._id) setCarAt((c) => ({ ...c, ...data }));
-    if (type === 'ride:alert') active.reload(); // her location was lost, or is back
   });
   useEffect(() => { if (!ride) sim.stop(); }, [ride?._id]);
   const value = {
@@ -117,9 +111,7 @@ function DriveProvider({ children }) {
 function useMapView() {
   const { ride, car, request: next, finished } = useDrive();
   const shown = ride || next || finished;
-  if (!shown) return {};
-  const from = ride && MONITORED.includes(ride.status) && !car?.deviated ? progress(ride.route, car)?.from : 0;
-  return { markers: tripMarkers(shown, car, 'You'), route: shown.route, from };
+  return shown ? tripView(shown, car, 'You') : {};
 }
 
 /* ---------- Drive tab: one screen per step ---------- */
@@ -220,7 +212,7 @@ function DemoGps() {
     <details className="faq rule">
       <summary>Demo: move the car by itself</summary>
       <div className="stack answer" style={{ paddingRight: 0 }}>
-        <p>Drives the car along the route, so the passenger and the control room see it move. A detour goes about 900 m off the route and raises the alert{MONITORED.includes(ride.status) ? '' : ' (once she has given her code)'}.</p>
+        <p>Drives the car along the route, so the passenger and the control room see it move. A detour goes about {DETOUR_M} m off the route and raises the alert{MONITORED_STATUSES.includes(ride.status) ? '' : ' (once she has given her code)'}.</p>
         <div className="row wrap">
           <button className="btn btn-plain sm" onClick={() => sim.start('route')}>Drive the route</button>
           <button className="btn btn-plain sm" onClick={() => sim.start('detour')}>Take a detour</button>
@@ -253,7 +245,7 @@ function PickUp({ onAboard }) {
 function EnterCode({ onBack }) {
   const { ride, active } = useDrive();
   const [digits, setDigits] = useState('');
-  const { run, busy, msg, setMsg } = useAction();
+  const { run, busy, msg, clear } = useAction();
   // The right code starts the trip and sets it on its way: one step for her, two states for the ride.
   const start = (otp) => run(async () => {
     try {
@@ -269,7 +261,7 @@ function EnterCode({ onBack }) {
     if (busy) return;
     const next = value.replace(/\D/g, '').slice(0, 6);
     setDigits(next);
-    if (next) setMsg({ error: '', ok: '' });
+    if (next) clear();
     if (next.length === 6) start(next);
   };
   return (
@@ -324,7 +316,7 @@ function Driving() {
       </div>
       {off ? <div className="notice sos" role="alert"><Icon name="alert" />You’re off the planned route. {firstName(ride.user)} and our control room have been told.</div>
         : ride.gpsLost ? <div className="notice sos" role="alert"><Icon name="alert" />We can’t see your location. Keep this page open and turn location on.</div>
-          : ride.route?.length > 2 && <div className="notice ok"><Icon name="check" size={24} width={2.6} />You’re on the planned route</div>}
+          : hasRoadRoute(ride) && <div className="notice ok"><Icon name="check" size={24} width={2.6} />You’re on the planned route</div>}
       <Message msg={msg} />
       <button className="btn btn-go big" style={{ fontSize: '1.3rem' }} disabled={busy} onClick={finish}>{busy ? 'Finishing…' : `Finish trip at ${ride.drop.address}`}</button>
       <div className="row"><Directions to={ride.drop} /><Link className="btn btn-plain grow" to="/driver/messages"><Icon name="chat" />Message</Link></div>
@@ -363,7 +355,7 @@ function Done() {
 
 function Earnings() {
   const { earnings: { data, loading, error }, user } = useDrive();
-  const trips = useApi('/rides', { on: RIDE_EVENTS });
+  const trips = useApi('/rides');
   const [rating, setRating] = useState(null);
   if (!data) return <Screen title="Earnings"><Empty loading={loading} error={error} /></Screen>;
   return (
@@ -401,7 +393,7 @@ const STATUS_NOTE = {
 function DocumentList({ user, view }) {
   return (
     <ul className="lines">
-      {KYC_TYPES.map((t) => {
+      {DOC_TYPES.map((t) => {
         const d = user.documents.find((x) => x.type === t);
         return (
           <li key={t}><Two title={t}>{d ? <State value={d.status} label={d.status === 'pending' ? 'Being checked' : undefined} /> : 'Not uploaded'}</Two>
@@ -435,13 +427,13 @@ function You() {
 
 function Documents() {
   const { me, user } = useDrive();
-  const [type, setType] = useState(KYC_TYPES[0]);
+  const [type, setType] = useState(LICENCE);
   const [file, setFile] = useState(null);
-  const { run, busy, msg, setMsg } = useAction();
+  const { run, busy, msg, fail } = useAction();
   const pick = (e) => {
     const f = e.target.files[0];
     const problem = uploadError(f);
-    setMsg({ error: problem, ok: '' });
+    fail(problem);
     setFile(problem ? null : f);
     if (problem) e.target.value = '';
   };
@@ -460,9 +452,9 @@ function Documents() {
       <DocumentList user={user} view />
       <Section title="Upload a document">
         <form onSubmit={upload} className="stack">
-          <div><label htmlFor="dt">Which one?</label><select id="dt" value={type} onChange={(e) => setType(e.target.value)}>{KYC_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+          <div><label htmlFor="dt">Which one?</label><select id="dt" value={type} onChange={(e) => setType(e.target.value)}>{DOC_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
           <div><label htmlFor="up">File ({UPLOAD_HINT})</label><input id="up" type="file" accept={UPLOAD_ACCEPT} onChange={pick} /></div>
-          {user.verificationStatus === 'approved' && type === KYC_TYPES[0] && <p className="muted">A new licence has to be checked again, so you will go offline until we approve it.</p>}
+          {user.verificationStatus === 'approved' && type === LICENCE && <p className="muted">A new licence has to be checked again, so you will go offline until we approve it.</p>}
           <Message msg={msg} />
           <button className="btn btn-go" disabled={busy || !file}>{busy ? 'Uploading…' : 'Upload'}</button>
         </form>

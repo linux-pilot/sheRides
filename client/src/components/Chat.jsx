@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, Empty, firstName, Icon, Message, Screen, Two } from './ui.jsx';
 import { request, ROLE_HOME, useAction, useApi, useLive } from '../api.js';
+import { MAX_TEXT } from '../../../shared/rules.mjs';
 
 const QUICK = {
   passenger: ["I'm at the main gate", 'Coming in 2 minutes', 'Please call me'],
@@ -15,7 +16,7 @@ export const CallButton = ({ name }) => (
 
 // Masked chat with the other person on the current trip. Phone numbers are never exchanged.
 export function Messages({ role }) {
-  const active = useApi('/rides/active', { on: ['ride:update'] });
+  const active = useApi('/rides/active');
   const ride = active.data?.driver ? active.data : null;
   const log = useApi(ride ? `/rides/${ride._id}/messages` : null);
   const [text, setText] = useState('');
@@ -58,7 +59,7 @@ export function Messages({ role }) {
       <Message msg={msg} />
       <div className="chips">{QUICK[role].map((q) => <button key={q} type="button" className="chip" disabled={busy} onClick={() => send(q)}>{q}</button>)}</div>
       <form className="search" onSubmit={submit}>
-        <input aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder={`Write to ${firstName(other)}`} maxLength={500} />
+        <input aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder={`Write to ${firstName(other)}`} maxLength={MAX_TEXT.chat} />
         <button className="btn btn-go" aria-label="Send" disabled={busy || !text.trim()}><Icon name="send" /></button>
       </form>
     </Screen>

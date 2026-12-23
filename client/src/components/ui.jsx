@@ -1,12 +1,9 @@
-// Small presentational building blocks shared by every page.
 import { Component } from 'react';
 import { Link } from 'react-router-dom';
 
-export const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 export const fmtDate = (d) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 export const firstName = (person) => (person?.name || '').split(' ')[0];
 export const minutes = (n) => `${n} minute${n === 1 ? '' : 's'}`;
-// "just now", "4 min ago", "3 h ago", then the date.
 export function ago(d) {
   const min = Math.floor((Date.now() - new Date(d)) / 60000);
   if (min < 1) return 'just now';
@@ -21,7 +18,6 @@ const PATHS = {
   clock: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 7.5V12l3 2',
   chat: 'M4 5h16v11H10l-4 4v-4H4z',
   wallet: 'M4 7h15v12H4zM4 7l11-3v3M15 13h1',
-  bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
   user: 'M12 11.8a3.8 3.8 0 1 0 0-7.6 3.8 3.8 0 0 0 0 7.6zM4.5 20c1-4.5 4-6 7.5-6s6.5 1.5 7.5 6',
   car: 'M4 16v-4l2-5h12l2 5v4zM4 12h16M7.5 18.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM16.5 18.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z',
   list: 'M5 7h14M5 12h14M5 17h9',
@@ -70,7 +66,6 @@ export const Code = ({ digits, size = '', children }) => (
 export const Avatar = ({ name }) => <span className="avatar" aria-hidden="true">{(name || '?')[0]}</span>;
 export const Two = ({ title, children }) => <div className="two"><b>{title}</b>{children && <span>{children}</span>}</div>;
 
-// One screen in the passenger/driver panel.
 export function Screen({ title, sub, back, fill, children }) {
   return (
     <div className={`screen ${fill ? 'fill' : ''}`}>
@@ -97,6 +92,9 @@ export function Card({ title, action, children }) {
     </section>
   );
 }
+export const Head = ({ title, sub, children }) => (
+  <div className="row spread wrap"><div><h1>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>{children && <div className="row wrap">{children}</div>}</div>
+);
 export const Stat = ({ label, value }) => <div className="stat"><b>{value}</b><span>{label}</span></div>;
 
 const TONE = {
@@ -104,7 +102,6 @@ const TONE = {
   pending: 'warn', open: 'warn', in_progress: 'warn', investigating: 'warn',
   cancelled: 'bad', rejected: 'bad', blocked: 'bad', failed: 'bad', off_route: 'sos', sos: 'sos',
 };
-// "in_progress" → "In progress" (explicit labels shown as given).
 export const sentence = (v) => { const s = String(v).replace(/_/g, ' '); return s[0].toUpperCase() + s.slice(1); };
 export const State = ({ value, label }) => <span className={`state ${TONE[value] || ''}`}>{label || sentence(value)}</span>;
 
@@ -137,7 +134,6 @@ export function Empty({ loading, error, children }) {
   return <p className="muted">{loading ? 'Loading…' : children}</p>;
 }
 
-// The tallest bar is drawn darker, so the best day reads at a glance.
 export function Bars({ data, label, value }) {
   const max = Math.max(1, ...data.map(value));
   return (

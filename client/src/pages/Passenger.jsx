@@ -1,45 +1,47 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Avatar, Code, Empty, firstName, fmtDate, Icon, inr, Message, minutes, Plate, Screen, Section, Stars, StarInput, State, Toggle, Two,
+  Avatar, Code, Empty, firstName, fmtDate, Icon, Message, minutes, Plate, Screen, Section, Stars, StarInput, State, Toggle, Two,
 } from '../components/ui.jsx';
-import { liveCar, metres, progress, tripMarkers } from '../components/MapView.jsx';
-import { useShowMap, useSignOut } from '../components/Shell.jsx';
+import { liveCar, progress, tripView } from '../components/MapView.jsx';
+import { useOpenSos, useShowMap, useSignOut } from '../components/Shell.jsx';
 import { CallButton, Messages } from '../components/Chat.jsx';
 import { Help } from '../components/Tickets.jsx';
 import { DeleteAccount } from '../components/DeleteAccount.jsx';
-import { geocode, localEmit, request, setSessionName, useAction, useApi, useLive } from '../api.js';
-import { MAX_CONTACTS, MAX_PLACES, MONITORED, NAME_INPUT, PHONE_INPUT, TIER_NAME } from '../constants.js';
+import { request, setSessionName, useAction, useApi, useLive } from '../api.js';
+import { NAME_INPUT, PHONE_INPUT } from '../forms.js';
+import { geocode } from '../geocode.js';
+import {
+  DEVIATION_M, hasRoadRoute, inr, MAX_CONTACTS, MAX_PLACES, MAX_TEXT, metres, SERVICE_AREA, TIER_NAME, TIERS, TOP_UP,
+} from '../../../shared/rules.mjs';
 
-const RIDE_EVENTS = ['ride:update'];
 const SAFETY_TIPS = [
   'Match the number plate and the driver’s name before you get in.',
   'Tell her your code only once you are inside the car.',
   'Keep trip sharing on, above all late at night.',
   'Sit in the back seat and keep your phone charged.',
 ];
-const tierName = (id) => TIER_NAME[id].replace('SheRides ', '');
+const shortTier = (id) => TIERS.find((t) => t.id === id).short;
 
 // Everything the Ride tab, the map and the You page share: her account, the ride under way and the one being booked.
 const TripContext = createContext(null);
 const useTrip = () => useContext(TripContext);
 
 function TripProvider({ children }) {
-  const me = useApi('/me', { on: RIDE_EVENTS });
-  const active = useApi('/rides/active', { on: RIDE_EVENTS });
-  const history = useApi('/rides', { on: RIDE_EVENTS });
+  const me = useApi('/me');
+  const active = useApi('/rides/active');
+  const history = useApi('/rides');
+  const notifications = useApi('/notifications');
   const [liveAt, setLiveAt] = useState(null);
   const [pickup, setPickup] = useState(null); // chosen by her; otherwise the first saved place
-  const [draft, setDraft] = useState(null); // { pickup, drop, km, durationMin, route, fares } while choosing a car
+  const [draft, setDraft] = useState(null); // the trip and its fares while she chooses a car
   const [endedId, setEndedId] = useState(null); // the ride that has just finished, until she rates or skips it
   const ride = active.data;
   const last = useRef(null);
   const cancelled = useRef(null); // cancelled by her: nothing to report
 
   useLive(({ type, data }) => {
-    if (!ride || data?.rideId !== ride._id) return;
-    if (type === 'driver:location') setLiveAt(data);
-    if (type === 'deviation:alert' || type === 'ride:alert') active.reload();
+    if (type === 'driver:location' && data.rideId === ride?._id) setLiveAt(data);
   });
   // The active ride going away means it was completed, or cancelled by the driver or the control room.
   useEffect(() => {
@@ -48,6 +50,8 @@ function TripProvider({ children }) {
     if (ride) { setEndedId(null); setDraft(null); }
   }, [ride?._id, active.loading]);
 
+  // The way and the fares between two places; the Ride tab then shows the choice of car.
+  const quote = async (from, to) => setDraft(await request('/rides/estimate', { method: 'POST', body: { pickup: from, drop: to } }));
   const cancel = async () => {
     if (!window.confirm('Cancel this ride? It is free.')) return;
     cancelled.current = ride._id;
@@ -69,7 +73,7 @@ function TripProvider({ children }) {
     }
   };
   const value = {
-    me, user, setPreference, active, ride, cancel, history, pickup, setPickup, draft, setDraft, endedId, setEndedId,
+    me, user, setPreference, active, ride, cancel, history, notifications, pickup, setPickup, draft, quote, closeDraft: () => setDraft(null), endedId, setEndedId,
     car: ride && liveCar(ride, liveAt),
   };
   return <TripContext.Provider value={value}>{children}</TripContext.Provider>;
@@ -77,12 +81,9 @@ function TripProvider({ children }) {
 
 function useMapView() {
   const { ride, car, draft, history, endedId, user, pickup } = useTrip();
-  if (ride) {
-    const at = MONITORED.includes(ride.status) && !car?.deviated ? progress(ride.route, car)?.from : 0;
-    return { markers: tripMarkers(ride, car, car?.deviated ? 'Your car, off the planned route' : 'Your car'), route: ride.route, from: at };
-  }
+  if (ride) return tripView(ride, car, car?.deviated ? 'Your car, off the planned route' : 'Your car');
   const shown = draft || history.data?.find((r) => r._id === endedId);
-  if (shown) return { markers: tripMarkers(shown), route: shown.route };
+  if (shown) return tripView(shown);
   const at = pickup || user?.savedAddresses[0];
   return { markers: at ? [{ pos: [at.lat, at.lng], kind: 'pickup', label: at.address }] : [] };
 }
@@ -104,10 +105,10 @@ const samePlace = (a, b) => metres(a, b) < 50;
 const PLACE_ICON = { home: 'home', work: 'work' };
 
 function WhereTo() {
-  const { user, me, history, pickup, setPickup, setDraft } = useTrip();
+  const { user, me, history, pickup, setPickup, quote } = useTrip();
   const [text, setText] = useState('');
   const [changing, setChanging] = useState(false); // choosing the pick-up place instead of the destination
-  const { run, busy, msg, setMsg } = useAction();
+  const { run, busy, msg, clear } = useAction();
   if (!user) return <Screen><Empty loading={me.loading} error={me.error} /></Screen>;
 
   const saved = user.savedAddresses.map((a) => ({ ...a, title: a.label, sub: a.address, icon: PLACE_ICON[a.label.toLowerCase()] || 'pin' }));
@@ -121,15 +122,13 @@ function WhereTo() {
     .filter((p) => (askPickup || !samePlace(p, from)) && (!q || `${p.title} ${p.address}`.toLowerCase().includes(q)))
     .slice(0, askPickup ? 5 : 3);
 
-  const choose = ({ address, lat, lng }) => run(async () => {
-    const place = { address, lat, lng };
+  const choose = (place) => run(async () => {
     if (askPickup) {
       setPickup(place);
       setChanging(false);
     } else {
-      const start = { address: from.address, lat: from.lat, lng: from.lng };
-      if (samePlace(start, place)) throw new Error('That is your pick-up place too. Tap Change to be picked up somewhere else.');
-      setDraft({ ...await request('/rides/estimate', { method: 'POST', body: { pickup: start, drop: place } }), pickup: start, drop: place });
+      if (samePlace(from, place)) throw new Error('That is your pick-up place too. Tap Change to be picked up somewhere else.');
+      await quote(from, place);
     }
     setText('');
   });
@@ -143,8 +142,8 @@ function WhereTo() {
   return (
     <Screen title={askPickup ? 'Where should she pick you up?' : `Where to, ${firstName(user)}?`}>
       <form className="search" onSubmit={submit}>
-        <input aria-label={askPickup ? 'Pick-up place' : 'Destination'} placeholder="Place or address" autoComplete="off" required maxLength={200} value={text}
-          onChange={(e) => { setText(e.target.value); setMsg({ error: '', ok: '' }); }} />
+        <input aria-label={askPickup ? 'Pick-up place' : 'Destination'} placeholder="Place or address" autoComplete="off" required maxLength={MAX_TEXT.address} value={text}
+          onChange={(e) => { setText(e.target.value); clear(); }} />
         <button className="btn btn-go" disabled={busy} aria-label={askPickup ? 'Use this place' : 'See fares'}><Icon name="search" size={26} /></button>
       </form>
       <Message msg={msg} />
@@ -168,7 +167,7 @@ function WhereTo() {
 }
 
 function Choose() {
-  const { draft, setDraft, user, me, active } = useTrip();
+  const { draft, quote, closeDraft, user, me, active } = useTrip();
   const [tier, setTier] = useState(draft.fares[0].id);
   const { run, busy, msg } = useAction();
   const { fare } = draft.fares.find((f) => f.id === tier);
@@ -179,19 +178,19 @@ function Choose() {
       active.setData(await request('/rides', { method: 'POST', body: { pickup, drop, tier, fare } }));
     } catch (err) {
       if (err.status === 402) me.reload();
-      if (err.status === 409) setDraft({ ...await request('/rides/estimate', { method: 'POST', body: { pickup, drop } }), pickup, drop }); // the price changed
+      if (err.status === 409) await quote(pickup, drop); // the price changed
       throw err;
     }
   });
   return (
     <Screen>
-      <button className="back text-btn" onClick={() => setDraft(null)}><Icon name="back" size={20} />Back</button>
-      <div className="stack tight"><h1>{draft.drop.address}</h1>
-        <p className="muted">{draft.km} km from {draft.pickup.address}, about {minutes(draft.durationMin)}</p></div>
+      <button className="back text-btn" onClick={closeDraft}><Icon name="back" size={20} />Back</button>
+      <div className="stack tight"><h1>{drop.address}</h1>
+        <p className="muted">{draft.km} km from {pickup.address}, about {minutes(draft.durationMin)}</p></div>
       <div className="stack" role="radiogroup" aria-label="Car type" style={{ gap: '.6rem' }}>
         {draft.fares.map((f) => (
           <button key={f.id} type="button" role="radio" aria-checked={tier === f.id} className={`tier ${tier === f.id ? 'active' : ''}`} onClick={() => setTier(f.id)}>
-            <Icon name="car" size={30} /><Two title={tierName(f.id)}>{f.desc}</Two><strong>{inr(f.fare)}</strong>
+            <Icon name="car" size={30} /><Two title={f.short}>{f.desc}</Two><strong>{inr(f.fare)}</strong>
           </button>
         ))}
       </div>
@@ -199,7 +198,7 @@ function Choose() {
       {left >= 0 ? (
         <>
           <p className="muted row"><Icon name="wallet" />From your wallet. {inr(left)} left after this trip.</p>
-          <button className="btn btn-go" onClick={book} disabled={busy || !user}>{busy ? 'Booking…' : `Book ${tierName(tier)} for ${inr(fare)}`}</button>
+          <button className="btn btn-go" onClick={book} disabled={busy || !user}>{busy ? 'Booking…' : `Book ${shortTier(tier)} for ${inr(fare)}`}</button>
         </>
       ) : (
         <>
@@ -216,7 +215,7 @@ function Finding() {
   return (
     <Screen title="Finding your driver" sub={`Asking verified women drivers near ${ride.pickup.address}. You can leave this screen: we’ll tell you.`}>
       <div className="waiting" role="progressbar" aria-label="Looking for a driver" />
-      <div className="row"><Two title={ride.drop.address}>{tierName(ride.tier)}, {inr(ride.fare)}</Two><button className="btn btn-plain" onClick={cancel}>Cancel</button></div>
+      <div className="row"><Two title={ride.drop.address}>{shortTier(ride.tier)}, {inr(ride.fare)}</Two><button className="btn btn-plain" onClick={cancel}>Cancel</button></div>
     </Screen>
   );
 }
@@ -272,14 +271,12 @@ function Riding() {
   const { ride, car } = useTrip();
   const way = progress(ride.route, car);
   const min = ride.durationMin && way ? Math.max(1, Math.round(ride.durationMin * way.left)) : ride.durationMin;
-  // Route checks need the car's GPS and a road route (a 2-point route means the road router was down at booking).
-  const watched = ride.route?.length > 2;
   return (
     <Screen {...(ride.status === 'arrived' ? { title: `You’re at ${ride.drop.address}`, sub: `${firstName(ride.driver)} is closing the trip.` }
       : { title: min ? `About ${minutes(min)}` : 'On the way', sub: `to ${ride.drop.address}` })}>
       {ride.status !== 'arrived' && (ride.gpsLost
         ? <div className="notice sos" role="alert"><Icon name="alert" />We have lost the car’s location, so we cannot check the route. Our control room knows.</div>
-        : watched ? <div className="notice ok"><Icon name="check" size={24} width={2.6} />On the planned route. We’ll tell you if that changes.</div>
+        : hasRoadRoute(ride) ? <div className="notice ok"><Icon name="check" size={24} width={2.6} />On the planned route. We’ll tell you if that changes.</div>
           : <div className="notice"><Icon name="alert" />We could not plan a road route for this trip, so we cannot warn you if the car leaves it.</div>)}
       <ShareTrip />
       <div className="rule stack"><DriverRow driver={ride.driver} /><Plate size="sm">{ride.driver.vehiclePlate}</Plate></div>
@@ -291,6 +288,7 @@ function Riding() {
 function OffRoute() {
   const { ride, car } = useTrip();
   const [okay, setOkay] = useState(false);
+  const openSos = useOpenSos();
   if (okay) {
     return (
       <Screen title={`On the way to ${ride.drop.address}`}>
@@ -303,9 +301,9 @@ function OffRoute() {
   return (
     <Screen>
       <h1 className="row" role="alert" style={{ alignItems: 'flex-start' }}><span style={{ color: 'var(--sos)' }}><Icon name="alert" size={34} /></span>Your car has left the route</h1>
-      <p>It is {car?.offM ? `${car.offM} m` : 'more than 500 m'} off the way to {ride.drop.address}. Our control room can see it and has your driver’s details.</p>
+      <p>It is {car?.offM ? `${car.offM} m` : `more than ${DEVIATION_M} m`} off the way to {ride.drop.address}. Our control room can see it and has your driver’s details.</p>
       <button className="btn btn-plain" onClick={() => setOkay(true)}>I’m okay, it’s a detour</button>
-      <button className="btn btn-sos big" onClick={() => localEmit('sos:open')}>Send SOS</button>
+      <button className="btn btn-sos big" onClick={openSos}>Send SOS</button>
       <DriverRow driver={ride.driver} />
     </Screen>
   );
@@ -324,7 +322,7 @@ function RateForm({ ride, onDone, children }) {
       <h2>How was your ride with {firstName(ride.driver)}?</h2>
       <StarInput value={stars} onChange={setStars} />
       <div><label htmlFor="fb">Anything to add? <span className="muted" style={{ fontWeight: 400 }}>Optional</span></label>
-        <textarea id="fb" rows={2} maxLength={300} value={feedback} onChange={(e) => setFeedback(e.target.value)} /></div>
+        <textarea id="fb" rows={2} maxLength={MAX_TEXT.feedback} value={feedback} onChange={(e) => setFeedback(e.target.value)} /></div>
       <Message msg={msg} />
       <div className="row">{children}<button className="btn btn-go grow" disabled={!stars || busy}>Send rating</button></div>
     </form>
@@ -358,11 +356,11 @@ function Ended() {
 const WHO = { passenger: 'You', driver: 'Your driver', admin: 'Our control room' };
 
 function Trips() {
-  const { history: { data, loading, error }, setDraft, ride, setEndedId } = useTrip();
+  const { history: { data, loading, error }, quote, ride, setEndedId } = useTrip();
   const nav = useNavigate();
   const { run, busy, msg } = useAction();
   const again = ({ pickup, drop }) => run(async () => {
-    setDraft({ ...await request('/rides/estimate', { method: 'POST', body: { pickup, drop } }), pickup, drop });
+    await quote(pickup, drop);
     setEndedId(null);
     nav('/app');
   });
@@ -416,7 +414,7 @@ function TripPage() {
       <form className="stack rule" onSubmit={report}>
         <h2>Something went wrong?</h2>
         <div><label htmlFor="cmp">Tell our control room what happened</label>
-          <textarea id="cmp" rows={4} required maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} /></div>
+          <textarea id="cmp" rows={4} required maxLength={MAX_TEXT.complaint} value={text} onChange={(e) => setText(e.target.value)} /></div>
         <Message msg={msg} />
         <button className="btn btn-plain" disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send complaint'}</button>
         <p className="muted">Lost something, or a question about money? <Link to="/app/support">Write to support</Link></p>
@@ -476,7 +474,7 @@ function You() {
 
 function Wallet() {
   const { me, draft } = useTrip();
-  const { data, loading, error, setData } = useApi('/wallet', { on: RIDE_EVENTS });
+  const { data, loading, error, setData } = useApi('/wallet');
   const [amount, setAmount] = useState(500);
   const { run, busy, msg } = useAction();
   const topUp = (e) => {
@@ -492,8 +490,8 @@ function Wallet() {
       <div className="wallet"><div>You have<strong>{data ? inr(data.balance) : '…'}</strong></div></div>
       {/* ponytail: mock top-up: money appears instantly. Upgrade: Razorpay checkout. */}
       <form onSubmit={topUp} className="stack">
-        <div><label htmlFor="amt">Amount to add, ₹50 to ₹10,000</label>
-          <input id="amt" type="number" inputMode="numeric" min="50" max="10000" step="1" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+        <div><label htmlFor="amt">Amount to add, {inr(TOP_UP.min)} to {inr(TOP_UP.max)}</label>
+          <input id="amt" type="number" inputMode="numeric" min={TOP_UP.min} max={TOP_UP.max} step="1" required value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
         <div className="chips">{[200, 500, 1000].map((v) => <button type="button" key={v} className={`chip ${Number(amount) === v ? 'active' : ''}`} onClick={() => setAmount(v)}>{inr(v)}</button>)}</div>
         <Message msg={msg} />
         <button className="btn btn-go" disabled={busy}>{busy ? 'Adding…' : `Add ${inr(amount)}`}</button>
@@ -539,9 +537,9 @@ function Contacts() {
       {list.length >= MAX_CONTACTS ? <p className="muted">You have added {MAX_CONTACTS} people, which is the most you can.</p> : (
         <Section title="Add someone">
           <form onSubmit={add} className="stack">
-            <div><label htmlFor="cn">Name</label><input id="cn" name="name" required {...NAME_INPUT} maxLength={60} /></div>
-            <div><label htmlFor="cr">Who is she or he to you?</label><input id="cr" name="relation" required maxLength={30} placeholder="Sister" /></div>
-            <div><label htmlFor="ce">Email</label><input id="ce" name="email" type="email" required maxLength={120} /></div>
+            <div><label htmlFor="cn">Name</label><input id="cn" name="name" required {...NAME_INPUT} maxLength={MAX_TEXT.contactName} /></div>
+            <div><label htmlFor="cr">Who is she or he to you?</label><input id="cr" name="relation" required maxLength={MAX_TEXT.relation} placeholder="Sister" /></div>
+            <div><label htmlFor="ce">Email</label><input id="ce" name="email" type="email" required maxLength={MAX_TEXT.email} /></div>
             <div><label htmlFor="cp">Phone</label><input id="cp" name="phone" required {...PHONE_INPUT} /></div>
             <button className="btn btn-go" disabled={busy}>Add</button>
           </form>
@@ -580,8 +578,8 @@ function Places() {
       {list.length < MAX_PLACES && (
         <Section title="Save a place">
           <form onSubmit={add} className="stack">
-            <div><label htmlFor="pl">Name</label><input id="pl" name="label" required maxLength={30} placeholder="Home, Work, Gym" /></div>
-            <div><label htmlFor="pa">Address</label><input id="pa" name="address" required maxLength={200} placeholder="CG Road, Navrangpura" /></div>
+            <div><label htmlFor="pl">Name</label><input id="pl" name="label" required maxLength={MAX_TEXT.placeLabel} placeholder="Home, Work, Gym" /></div>
+            <div><label htmlFor="pa">Address</label><input id="pa" name="address" required maxLength={MAX_TEXT.address} placeholder="CG Road, Navrangpura" /></div>
             <button className="btn btn-go" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </form>
         </Section>
@@ -590,17 +588,17 @@ function Places() {
   );
 }
 
+const SAFEGUARDS = [
+  ['Verified women drivers only', 'Our team checks every driver’s documents before her first trip'],
+  ['Your ride code', 'The car starts only after the driver enters your 6 digits'],
+  ['Route watch', `You and our control room are told if the car goes more than ${DEVIATION_M} m off the planned way, or its location is lost`],
+  ['Service area', `Pick-up and drop are always within ${SERVICE_AREA.radiusKm} km of ${SERVICE_AREA.name}, at any hour`],
+  ['Your number stays private', 'You and your driver never see each other’s number'],
+];
+
 function Safety() {
   const { user } = useTrip();
-  const { data: cfg } = useApi('/safety/config');
   const { data: s } = useApi('/me/stats');
-  const safeguards = [
-    ['Verified women drivers only', 'Our team checks every driver’s documents before her first trip'],
-    ['Your ride code', 'The car starts only after the driver enters your 6 digits'],
-    ['Route watch', `You and our control room are told if the car goes more than ${cfg?.deviationM ?? 500} m off the planned way, or its location is lost`],
-    ['Service area', cfg ? `Pick-up and drop are always within ${cfg.serviceArea.radiusKm} km of ${cfg.serviceArea.name}, at any hour` : 'Pick-up and drop are always inside our area'],
-    ['Your number stays private', 'You and your driver never see each other’s number'],
-  ];
   return (
     <Screen back="/app/you" title="How we keep you safe">
       {s && (
@@ -611,7 +609,7 @@ function Safety() {
       )}
       <Section title="On every ride">
         <ul className="lines">
-          {safeguards.map(([t, d]) => <li key={t}><span style={{ color: 'var(--leaf-text)' }}><Icon name="check" size={24} width={2.6} /></span><Two title={t}>{d}</Two></li>)}
+          {SAFEGUARDS.map(([t, d]) => <li key={t}><span style={{ color: 'var(--leaf-text)' }}><Icon name="check" size={24} width={2.6} /></span><Two title={t}>{d}</Two></li>)}
           <li><Icon name="eye" size={24} /><Two title="Trip sharing">{user?.preferences.shareTrips ? 'On. Your people get an email for each trip' : <>Off. <Link to="/app/you">Turn it on</Link></>}</Two></li>
         </ul>
       </Section>
@@ -622,13 +620,13 @@ function Safety() {
 
 // Opening the page is reading it. The items that were new stay marked until she leaves.
 function Notifications() {
-  const { data, loading, error } = useApi('/notifications', { on: ['notification'] });
+  const { notifications: { data, loading, error, setData } } = useTrip();
   const [fresh, setFresh] = useState(() => new Set());
   useEffect(() => {
     const unread = data?.filter((n) => !n.isRead).map((n) => n._id) || [];
     if (!unread.length) return;
     setFresh((old) => new Set([...old, ...unread]));
-    request('/notifications/read', { method: 'PUT' }).then(() => localEmit('notifications:read')).catch(() => {});
+    request('/notifications/read', { method: 'PUT' }).then(() => setData((list) => list.map((n) => ({ ...n, isRead: true })))).catch(() => {});
   }, [data]);
   return (
     <Screen back="/app/you" title="Notifications">
@@ -669,8 +667,8 @@ function Profile() {
 }
 
 function usePassengerCounts() {
-  const n = useApi('/notifications', { on: ['notification', 'notifications:read'] });
-  const unread = n.data?.filter((x) => !x.isRead).length || 0;
+  const { notifications: { data } } = useTrip();
+  const unread = data?.filter((x) => !x.isRead).length || 0;
   return { you: unread, notifications: unread };
 }
 

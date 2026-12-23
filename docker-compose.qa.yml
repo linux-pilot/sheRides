@@ -9,6 +9,20 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
 
+  # Stands in for the public OSRM router, so the tests need no internet: one road with a bend halfway, always 4.2 km.
+  router:
+    image: node:20-alpine
+    init: true
+    command:
+      - node
+      - -e
+      - |
+        require('node:http').createServer((req, res) => {
+          const [a, b] = req.url.split('/').pop().split('?')[0].split(';').map((p) => p.split(',').map(Number));
+          const bend = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.002];
+          res.end(JSON.stringify({ code: 'Ok', routes: [{ distance: 4200, duration: 600, geometry: { coordinates: [a, bend, b] } }] }));
+        }).listen(5000);
+
   server:
     build: ./server
     environment:
@@ -16,11 +30,14 @@ services:
       - JWT_SECRET=qa-only-secret-never-used-for-real-data # test value for this throwaway stack
       - SMTP_HOST=mailpit
       - SMTP_PORT=1025
+      - OSRM_URL=http://router:5000
       - UPLOAD_DIR=/tmp/qa-uploads # seed.js wipes the upload folder: keep the dev server/uploads out of reach
       - GPS_LOST_SEC=8 # 120 in real use; short so e2e.mjs can wait for the lost-GPS alert
     volumes:
       - ./server:/app
+      - ./shared:/shared:ro
       - /app/node_modules
     depends_on:
       - mongo
       - mailpit
+      - router

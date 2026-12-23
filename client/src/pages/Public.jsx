@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Code, inr, Logo, Message, Plate } from '../components/ui.jsx';
+import { Code, Logo, Message, Plate } from '../components/ui.jsx';
 import { FaqItem, FaqList } from '../components/Faq.jsx';
-import { geocode, getSession, login, register, request, ROLE_HOME, uploadDocument, useAction, useApi } from '../api.js';
-import { LICENCE, NAME_INPUT, PHONE_INPUT, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../constants.js';
+import { getSession, login, register, request, ROLE_HOME, uploadDocument, useAction } from '../api.js';
+import { NAME_INPUT, PHONE_INPUT, UPLOAD_ACCEPT, UPLOAD_HINT, uploadError } from '../forms.js';
+import { geocode } from '../geocode.js';
+import { DEVIATION_M, inr, LICENCE, MAX_TEXT, PASSWORD_MIN, SERVICE_AREA, TIERS } from '../../../shared/rules.mjs';
 
 function SiteNav() {
   const home = ROLE_HOME[getSession()?.role];
@@ -18,7 +20,7 @@ function SiteNav() {
     </header>
   );
 }
-const SiteFoot = () => <footer className="wide site-foot"><span className="strong">In an emergency, call 112.</span><Link className="text-btn" to="/faq">Questions</Link><span className="muted">SheRides, Ahmedabad</span></footer>;
+const SiteFoot = () => <footer className="wide site-foot"><span className="strong">In an emergency, call 112.</span><Link className="text-btn" to="/faq">Questions</Link><span className="muted">SheRides, {SERVICE_AREA.name}</span></footer>;
 
 const Meet = () => (
   <div className="meet">
@@ -45,14 +47,14 @@ function FareCheck() {
   return (
     <>
       <form className="fare-form" onSubmit={submit}>
-        <div><label htmlFor="from">From</label><input id="from" required maxLength={200} placeholder="CG Road, Navrangpura" value={places.from} onChange={set('from')} /></div>
-        <div><label htmlFor="to">To</label><input id="to" required maxLength={200} placeholder="Vastrapur Lake" value={places.to} onChange={set('to')} /></div>
+        <div><label htmlFor="from">From</label><input id="from" required maxLength={MAX_TEXT.address} placeholder="CG Road, Navrangpura" value={places.from} onChange={set('from')} /></div>
+        <div><label htmlFor="to">To</label><input id="to" required maxLength={MAX_TEXT.address} placeholder="Vastrapur Lake" value={places.to} onChange={set('to')} /></div>
         <button className="btn btn-go" disabled={busy}>{busy ? 'Checking…' : 'See the fare'}</button>
       </form>
       <Message msg={msg} />
       {trip && (
         <div className="fares" role="status">
-          {trip.fares.map((f) => <span key={f.id}><b>{inr(f.fare)}</b> {f.name.replace('SheRides ', '')}</span>)}
+          {trip.fares.map((f) => <span key={f.id}><b>{inr(f.fare)}</b> {f.short}</span>)}
           <span className="muted">{trip.km} km, about {trip.durationMin} min</span>
           <Link className="btn btn-ink sm" to={home || '/signup'}>{home ? 'Open SheRides' : 'Sign up to book'}</Link>
         </div>
@@ -69,19 +71,19 @@ const STEPS = [
 ];
 const TROUBLE = [
   ['One tap sends SOS', 'Your trusted contacts get an email with your location, your driver and her plate. Our control room sees your car live.'],
-  ['Off the route? We both know', 'If the car goes more than 500 m off the planned route, you and our control room are told at once.'],
+  ['Off the route? We both know', `If the car goes more than ${DEVIATION_M} m off the planned route, you and our control room are told at once.`],
   ['Your number stays yours', 'You and your driver message and call inside SheRides. Neither of you sees the other’s number.'],
 ];
 
+const QUESTIONS = [
+  { q: 'What does a ride cost?', a: `${TIERS.map((t) => `${t.short} is ${inr(t.base)} plus ${inr(t.perKm)} per km`).join('. ')}. The price never goes up with demand or time of day.` },
+  { q: 'What does it cost to cancel?', a: 'Nothing. Cancel any time before your driver enters your code.' },
+  { q: 'Can I pay with cash, UPI or card?', a: 'No. Fares are paid from your SheRides wallet only.' },
+  { q: 'Where can I ride?', a: `Anywhere within ${SERVICE_AREA.radiusKm} km of the centre of ${SERVICE_AREA.name}, at any hour.` },
+  { q: 'Can a man book a ride for me?', a: 'No. Only women can have an account.' },
+];
+
 export function Home() {
-  const { data: tiers } = useApi('/tiers');
-  const questions = [
-    { q: 'What does a ride cost?', a: tiers ? `${tiers.map((t) => `${t.name.replace('SheRides ', '')} is ₹${t.base} plus ₹${t.perKm} per km`).join('. ')}. The price never goes up with demand or time of day.` : 'A base fare plus a rate per km. The price never goes up with demand or time of day.' },
-    { q: 'What does it cost to cancel?', a: 'Nothing. Cancel any time before your driver enters your code.' },
-    { q: 'Can I pay with cash, UPI or card?', a: 'No. Fares are paid from your SheRides wallet only.' },
-    { q: 'Where can I ride?', a: 'Anywhere within 35 km of the centre of Ahmedabad, at any hour.' },
-    { q: 'Can a man book a ride for me?', a: 'No. Only women can have an account.' },
-  ];
   return (
     <>
       <SiteNav />
@@ -104,7 +106,7 @@ export function Home() {
         </div></section>
         <section className="wide split" style={{ paddingBottom: '4.5rem' }}>
           <h2 style={{ fontSize: 'clamp(2.1rem, 7vw, 2.75rem)' }}>Common questions</h2>
-          <div className="faq">{questions.map((item) => <FaqItem key={item.q} item={item} />)}<p style={{ paddingTop: '1rem' }}><Link to="/faq">All questions</Link></p></div>
+          <div className="faq">{QUESTIONS.map((item) => <FaqItem key={item.q} item={item} />)}<p style={{ paddingTop: '1rem' }}><Link to="/faq">All questions</Link></p></div>
         </section>
         <section className="band ink"><div className="wide row wrap spread" style={{ gap: '1.5rem' }}>
           <div style={{ flex: '1 1 min(100%, 420px)' }}><h2>Drive with SheRides</h2>
@@ -141,7 +143,7 @@ const Roles = ({ roles, value, onChange }) => (
 export function SignIn() {
   const nav = useNavigate();
   const [role, setRole] = useState('passenger');
-  const { run, busy, msg, setMsg } = useAction();
+  const { run, busy, msg, clear } = useAction();
   const submit = async (e) => {
     e.preventDefault();
     const form = new FormData(e.target);
@@ -152,7 +154,7 @@ export function SignIn() {
     <AuthPage>
       <form onSubmit={submit}>
         <h1>Welcome back</h1>
-        <Roles roles={[['passenger', 'I ride'], ['driver', 'I drive'], ['admin', 'Control room'], ['support', 'Support']]} value={role} onChange={(r) => { setRole(r); setMsg({ error: '', ok: '' }); }} />
+        <Roles roles={[['passenger', 'I ride'], ['driver', 'I drive'], ['admin', 'Control room'], ['support', 'Support']]} value={role} onChange={(r) => { setRole(r); clear(); }} />
         <div><label htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="email" /></div>
         <div><label htmlFor="pw">Password</label><input id="pw" name="password" type="password" required autoComplete="current-password" /></div>
         <Message msg={msg} />
@@ -166,16 +168,16 @@ export function SignIn() {
 export function GetStarted() {
   const nav = useNavigate();
   const [role, setRole] = useState(new URLSearchParams(location.search).get('role') === 'driver' ? 'driver' : 'passenger');
-  const { run, busy, msg, setMsg } = useAction();
+  const { run, busy, msg, fail, clear } = useAction();
   const checkFile = (e) => {
     const problem = uploadError(e.target.files[0]);
-    setMsg({ error: problem, ok: '' });
+    fail(problem);
     if (problem) e.target.value = '';
   };
   const submit = async (e) => {
     e.preventDefault();
     const { licensePhoto, ...fields } = Object.fromEntries(new FormData(e.target));
-    if (fields.gender !== 'female') { setMsg({ error: 'SheRides is for women only, so we cannot create this account.', ok: '' }); return; }
+    if (fields.gender !== 'female') return fail('SheRides is for women only, so we cannot create this account.');
     const done = await run(async () => {
       await register(role, fields);
       // The account exists now; if the licence upload fails, the documents page lets her try again.
@@ -187,7 +189,7 @@ export function GetStarted() {
     <AuthPage>
       <form onSubmit={submit}>
         <h1>{role === 'driver' ? 'Apply to drive' : 'Create your account'}</h1>
-        <Roles roles={[['passenger', 'I want to ride'], ['driver', 'I want to drive']]} value={role} onChange={(r) => { setRole(r); setMsg({ error: '', ok: '' }); }} />
+        <Roles roles={[['passenger', 'I want to ride'], ['driver', 'I want to drive']]} value={role} onChange={(r) => { setRole(r); clear(); }} />
         <div><label htmlFor="name">Full name</label><input id="name" name="name" required {...NAME_INPUT} autoComplete="name" /></div>
         <div className="pair">
           <div><label htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="email" /></div>
@@ -208,7 +210,7 @@ export function GetStarted() {
             <p className="muted">Our team checks your documents before you can go online.</p>
           </>
         )}
-        <div><label htmlFor="pw">Password, at least 8 characters</label><input id="pw" name="password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" /></div>
+        <div><label htmlFor="pw">Password, at least {PASSWORD_MIN} characters</label><input id="pw" name="password" type="password" required minLength={PASSWORD_MIN} maxLength={MAX_TEXT.password} autoComplete="new-password" /></div>
         <Message msg={msg} />
         <button className="btn btn-go" disabled={busy}>{busy ? 'Creating your account…' : role === 'driver' ? 'Apply to drive' : 'Create account'}</button>
         <p>Already have an account? <Link to="/signin">Sign in</Link></p>

@@ -1,11 +1,13 @@
-export const FAQ_SECTIONS = [
+import { DEVIATION_M, inr, MAX_CONTACTS, SERVICE_AREA, TIERS, TOP_UP } from '../../../shared/rules.mjs';
+
+const FAQ_SECTIONS = [
   {
     category: 'About',
     items: [
       { q: 'What is this service?', a: 'A ride-hailing service for women only. Women ride. Women drive.' },
       { q: 'Who can use it?', a: 'Women only. Riders and drivers must both be women.' },
-      { q: 'Where is it available?', a: 'Ahmedabad. Pickup and drop must both be within 35 km of the city centre. All fares are in INR (₹).' },
-      { q: 'Which vehicles are available?', a: 'SheRides Lite (hatchback) and SheRides Prime (sedan).' },
+      { q: 'Where is it available?', a: `${SERVICE_AREA.name}. Pickup and drop must both be within ${SERVICE_AREA.radiusKm} km of the city centre. All fares are in INR (₹).` },
+      { q: 'Which vehicles are available?', a: `${TIERS.map((t) => `${t.name} (${t.desc})`).join(' and ')}.` },
     ],
   },
   {
@@ -33,7 +35,7 @@ export const FAQ_SECTIONS = [
         steps: [
           'On the Ride tab, type where you want to go, or tap a saved place.',
           'Check the pick-up place. Tap Change if it is wrong.',
-          'Choose Lite or Prime and check the fare.',
+          `Choose ${TIERS.map((t) => t.short).join(' or ')} and check the fare.`,
           'Tap Book.',
         ],
       },
@@ -50,20 +52,20 @@ export const FAQ_SECTIONS = [
           { label: 'SOS button:', text: 'alerts our control room and emails your emergency contacts in one tap.' },
           { label: 'Live trip sharing:', text: 'your emergency contacts get an email when a driver is assigned and when the ride starts, ends or is cancelled. Each email has the driver, the car and its last known location.' },
           { label: 'Ride code (OTP):', text: 'the ride starts only after the driver enters your 6-digit code. Check the number plate before you tell her.' },
-          { label: 'Route deviation alert:', text: 'you and our control room get an alert if the car goes more than 500 m off the planned route, or if its GPS signal is lost.' },
+          { label: 'Route deviation alert:', text: `you and our control room get an alert if the car goes more than ${DEVIATION_M} m off the planned route, or if its GPS signal is lost.` },
         ],
       },
       { q: 'How does the ride code (OTP) work?', a: 'The app shows a 6-digit code once a driver accepts. Tell it to her only when you are inside the car. She enters it to start the ride. Never share it with anyone else.' },
       { q: 'What do I do in an emergency?', a: 'Call 112 if you are in immediate danger: the app does not call the police for you. Press SOS to alert our control room and email your emergency contacts.' },
       { q: 'What happens if my cab leaves the route?', a: 'You and our control room get an alert. Check the map on the Ride tab and press SOS if you feel unsafe. You cannot end a started ride yourself, but the control room can.' },
-      { q: 'How do I share my trip?', a: 'Open You and add up to 5 people under Who we tell in an emergency. Keep Share my trip on. They then get trip emails automatically.' },
+      { q: 'How do I share my trip?', a: `Open You and add up to ${MAX_CONTACTS} people under Who we tell in an emergency. Keep Share my trip on. They then get trip emails automatically.` },
     ],
   },
   {
     category: 'Payments',
     items: [
       { q: 'How do I pay?', a: 'By wallet. The fare is taken from your wallet when the trip is completed.' },
-      { q: 'How do I add money to my wallet?', a: 'Open You, tap Add money and enter ₹50 to ₹10,000. This is a demo: no real money moves.' },
+      { q: 'How do I add money to my wallet?', a: `Open You, tap Add money and enter ${inr(TOP_UP.min)} to ${inr(TOP_UP.max)}. This is a demo: no real money moves.` },
       { q: 'Can I pay with cash, UPI or card?', a: 'No. Wallet only.' },
       { q: 'What if my wallet balance is low?', a: 'Add money first. You cannot book a ride with an insufficient balance.' },
       { q: 'How do refunds work?', a: 'A cancelled ride is never charged, so there is nothing to refund. If a completed trip was charged wrongly, write to us in You, Help and support.' },

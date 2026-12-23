@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import * as M from './models.js';
 import { clearUploads, saveUpload } from './uploads.js';
 import { distanceKm, fareFor, makeOtp } from './rideRules.js';
+import { DOC_TYPES, LICENCE } from '../shared/rules.mjs';
 
 const DEMO_PASSWORD = 'SheRides@123';
 
@@ -71,14 +72,14 @@ const driver = async (name, email, phone, licenseNumber, plate, vehicleModel, ve
   return {
     name, email, password, phone, licenseNumber,
     vehicleModel, vehiclePlate: plate, verificationStatus,
-    licensePhoto: documents.find((d) => d.type === M.LICENCE)?.path, documents,
+    licensePhoto: documents.find((d) => d.type === LICENCE)?.path, documents,
   };
 };
-const ALL = M.DOC_TYPES.filter((t) => t !== 'Insurance');
+const ALL = DOC_TYPES.filter((t) => t !== 'Insurance');
 const [priya] = await M.Driver.create([
   await driver('Priya Sharma', 'priya@sherides.test', '+91 97245 83016', 'GJ01 20150047263', 'GJ 01 MX 4821', 'Maruti Swift', 'approved', ALL),
   await driver('Neha Verma', 'neha@sherides.test', '+91 90335 71648', 'GJ01 20180062915', 'GJ 01 KB 1290', 'Hyundai i20', 'pending', ALL),
-  await driver('Pooja Iyer', 'pooja@sherides.test', '+91 81288 54907', 'GJ27 20170031846', 'GJ 27 DN 7781', 'Honda City', 'pending', [M.LICENCE, 'Vehicle RC']),
+  await driver('Pooja Iyer', 'pooja@sherides.test', '+91 81288 54907', 'GJ27 20170031846', 'GJ 27 DN 7781', 'Honda City', 'pending', [LICENCE, 'Vehicle RC']),
   // No licence yet: shows that approval is blocked until one is uploaded.
   await driver('Rekha Das', 'rekha@sherides.test', '+91 76008 23519', 'GJ18 20200019572', 'GJ 18 BH 4410', 'Tata Tiago', 'pending', []),
 ]);

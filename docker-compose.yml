@@ -12,6 +12,7 @@ services:
       - "5050:5000" # host 5050: macOS AirPlay Receiver owns host port 5000
     volumes:
       - ./server:/app
+      - ./shared:/shared:ro
       - /app/node_modules
     depends_on:
       - mongo
@@ -32,6 +33,7 @@ services:
       - VITE_API_URL=${VITE_API_URL:-}
     volumes:
       - ./client:/app
+      - ./shared:/shared:ro
       - /app/node_modules
     depends_on:
       - server

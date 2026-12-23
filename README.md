@@ -108,13 +108,21 @@ Run these in PowerShell (Windows) or Terminal (macOS). Docker Desktop must be ru
 
 | Task | Command (run inside the `sheRides` folder) |
 |---|---|
-| Start the site | `docker compose up` (add `--build` after pulling changes that touch `package.json`) |
+| Start the site | `docker compose up` |
 | Stop the site | `Ctrl + C` in the running window, or `docker compose down` from another window |
-| Get the latest code | `git pull`, then `docker compose up --build` |
+| Get the latest code | `git pull`, then `docker compose up --build -V` (`-V` picks up new packages; your data is kept) |
 | Run the tests | `docker compose run --rm server node test.js` |
 | Reset to fresh demo data | `docker compose run --rm server node seed.js --yes` (wipes everything) |
 
-Code changes in `client/` and `server/` reload automatically while the site is running.
+Code changes in `client/`, `server/` and `shared/` reload automatically while the site is running.
+
+### Where things live
+
+| Folder | What is in it |
+|---|---|
+| `shared/` | Rules the website and the API must agree on: fares, ride states, service area, limits, report filters. **Change a number or a list here and both sides follow.** |
+| `server/` | The API. `rideFlow.js` = every ride status change; `tracking.js` = route watch; `models.js` = database; `routes/` = one file per area; `reports/` = the Excel reports |
+| `client/src/` | The website. `api.js` = talking to the server; `pages/` = one file per role, plus Reports; `components/` = shared parts |
 
 ### Troubleshooting
 
@@ -162,9 +170,9 @@ its own `/api` path (Vite forwards it, WebSocket included).
 | Support | `asha@sherides.test` |
 
 **Demo the safety features:** sign in as Ananya in one browser and Priya in another (or a private window).
-Ananya books Home → Work; Priya goes online, accepts, enters Ananya's OTP, taps *Start trip*, then
-*Drive with detour* under **Demo GPS** — Ananya and the admin control room get a route-deviation alert.
-If the driver's browser sends no location for 2 minutes after the OTP, a lost-GPS alert appears: start *Demo GPS* to avoid it.
+Ananya books Work; Priya goes online, accepts, taps *She's in the car*, enters Ananya's code, then opens
+*Demo: move the car by itself* and taps *Take a detour*. Ananya and the admin control room get a route-deviation alert.
+If the driver's browser sends no location for 2 minutes after the OTP, a lost-GPS alert appears: start the demo drive to avoid it.
 Press **SOS** to email emergency contacts (see Mailpit) and alert the admin.
 
 ## Tests

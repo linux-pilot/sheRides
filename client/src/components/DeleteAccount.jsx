@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { inr, Message, Section } from './ui.jsx';
+import { Message, Section } from './ui.jsx';
 import { request, signOut, useAction } from '../api.js';
+import { inr, MAX_TEXT } from '../../../shared/rules.mjs';
 
 // `removes`: what is wiped for this role (server/routes/account.js WIPE).
 export function DeleteAccount({ balance, removes }) {
@@ -23,7 +24,7 @@ export function DeleteAccount({ balance, removes }) {
       {!open ? <button type="button" className="btn btn-plain bad" onClick={() => setOpen(true)}>Delete my account</button> : (
         <form onSubmit={submit} className="stack">
           <div><label htmlFor="del">Enter your password to confirm</label>
-            <input id="del" type="password" required maxLength={72} autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+            <input id="del" type="password" required maxLength={MAX_TEXT.password} autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} /></div>
           <Message msg={msg} />
           <button type="button" className="btn btn-plain" disabled={busy} onClick={() => { setOpen(false); setPassword(''); }}>Keep my account</button>
           <button className="btn btn-plain bad" disabled={busy || !password}>{busy ? 'Deleting…' : 'Delete it for good'}</button>

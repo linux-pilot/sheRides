@@ -1,32 +1,19 @@
 // Accounts: own profile, contacts, places, wallet, notifications; admin list and block.
-//   PUT    /me                       passenger          { name?, phone?, preferences? };  driver { phone? }
-//   DELETE /me           { password } passenger|driver  delete her account (personal details wiped, trip records kept)
-//   POST   /me/contacts              passenger          { name, relation, phone, email }  (max 5)
-//   DELETE /me/contacts/:cid         passenger
-//   POST   /me/addresses             passenger          { label, address, lat, lng }      (max 10)
-//   DELETE /me/addresses/:aid        passenger
-//   GET    /me/stats                 passenger          dashboard numbers
-//   GET    /wallet                   passenger          { balance, payments }
-//   POST   /wallet       { amount }  passenger          mock top-up (₹50–₹10,000)
-//   GET    /notifications            passenger
-//   PUT    /notifications/read       passenger
-//   GET    /admin/users              admin              passengers + completed ride counts
-//   PUT    /admin/users/:id          admin              { status: active|blocked }; blocking cancels a ride not yet started
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
-import { ACCOUNT_MODEL, ACCOUNT_STATUS, Complaint, Notification, OWNER_FIELD, Payment, Ride, SosAlert, User } from '../models.js';
-import { FIELD, HttpError, idParam, POINT, required, requireRole, validate } from '../middleware.js';
-import { inr, notifyUser } from '../notify.js';
-import { releaseBookedRide } from './rides.js';
-import { takeAttempt } from './auth.js';
+import { ACTIVE_STATUSES, inr, MAX_CONTACTS, MAX_PLACES, MAX_TEXT, TOP_UP } from '../../shared/rules.mjs';
+import { takeAttempt } from '../attempts.js';
+import { requireRole } from '../middleware.js';
+import { ACCOUNT_MODEL, ACCOUNT_STATUS, Complaint, Notification, ownedBy, Payment, Ride, SosAlert, User } from '../models.js';
+import { notifyUser } from '../notify.js';
+import { emitRole } from '../realtime.js';
+import { endedWithin, releaseWaitingRide } from '../rideFlow.js';
 import { removeUpload } from '../uploads.js';
-import { ACTIVE_STATUSES } from '../rideRules.js';
+import { FIELD, HttpError, idParam, POINT, required, validate } from '../validation.js';
 
 const router = Router();
 const passenger = requireRole('passenger');
 const admin = requireRole('admin');
-const MAX_CONTACTS = 5;
-const MAX_ADDRESSES = 10;
 
 // A driver's name was checked against her licence at approval and is what passengers are shown, so she cannot change it.
 // Blocked accounts may still edit their profile (e.g. switch trip sharing on during a ride).
@@ -62,8 +49,7 @@ const DRIVER_WAIT_MS = 24 * 60 * 60_000;
 // A driver must not vanish before a passenger can report her: she waits 24 hours after her last trip, and until every
 // SOS and complaint on her trips is closed. The refusal does not say which, so it never reveals that she was reported.
 async function assertDriverMayLeave(id) {
-  const since = { $gte: new Date(Date.now() - DRIVER_WAIT_MS) };
-  if (await Ride.exists({ driver: id, $or: [{ endTime: since }, { 'cancel.at': since }] })) {
+  if (await Ride.exists({ driver: id, ...endedWithin(DRIVER_WAIT_MS) })) {
     throw new HttpError(409, 'You can delete your account 24 hours after your last trip');
   }
   const rides = await Ride.find({ driver: id }).distinct('_id');
@@ -75,12 +61,12 @@ async function assertDriverMayLeave(id) {
 router.delete('/me', requireRole('passenger', 'driver'), async (req, res) => {
   const { id, role } = req.auth;
   const Account = ACCOUNT_MODEL[role];
-  const { password } = validate(req.body, { password: { required: true, max: 72 } });
-  takeAttempt(`delete:${id}`); // a stolen session must not be able to guess the password
+  const { password } = validate(req.body, { password: { required: true, max: MAX_TEXT.password } });
+  takeAttempt(`delete:${id}`, 10, 'failed sign-ins'); // a stolen session must not be able to guess the password
   const account = await Account.findById(id).select('+password');
   // 403, not 401: the site signs out on 401.
   if (!(await bcrypt.compare(password, account.password))) throw new HttpError(403, 'Wrong password');
-  if (await Ride.exists({ [OWNER_FIELD[role]]: id, status: { $in: ACTIVE_STATUSES } })) throw new HttpError(409, 'Finish or cancel your current ride first');
+  if (await Ride.exists({ ...ownedBy(req.auth), status: { $in: ACTIVE_STATUSES } })) throw new HttpError(409, 'Finish or cancel your current ride first');
   if (role === 'driver') await assertDriverMayLeave(id);
   else if (await SosAlert.exists({ user: id, status: 'active' })) throw new HttpError(409, 'You have an active SOS. Close it first');
 
@@ -88,19 +74,20 @@ router.delete('/me', requireRole('passenger', 'driver'), async (req, res) => {
   await Account.updateOne({ _id: id }, {
     $set: { ...$set, email: `deleted-${id}@sherides.test`, phone: '', password: '-', walletBalance: 0, deletedAt: new Date() }, $unset,
   });
-  if (role === 'driver') await Promise.all(account.documents.map((d) => removeUpload(d.path)));
-  else await Notification.deleteMany({ user: id });
+  if (role === 'driver') {
+    await Promise.all(account.documents.map((d) => removeUpload(d.path)));
+    emitRole('admin', 'drivers:changed', { id });
+  } else await Notification.deleteMany({ user: id });
   res.json({ ok: true });
 });
 
 router.post('/me/contacts', passenger, async (req, res) => {
   const c = validate(req.body, {
-    name: { ...required(FIELD.name), max: 60 }, relation: { ...required(FIELD.name), max: 30, hint: 'must be letters only' },
+    name: { ...required(FIELD.name), max: MAX_TEXT.contactName }, relation: { ...required(FIELD.name), max: MAX_TEXT.relation, hint: 'must be letters only' },
     phone: required(FIELD.phone), email: required(FIELD.email),
   });
   // ponytail: the address is not verified, so trip and SOS emails go to whoever she types (at most MAX_CONTACTS).
   // Upgrade: email a confirmation link and send trip updates only to confirmed contacts (SOS should still go to all).
-  // Capacity check and insert in one atomic update.
   const doc = await User.findOneAndUpdate(
     { _id: req.auth.id, [`emergencyContacts.${MAX_CONTACTS - 1}`]: { $exists: false }, 'emergencyContacts.email': { $ne: c.email } },
     { $push: { emergencyContacts: c } }, { new: true },
@@ -118,12 +105,12 @@ router.delete('/me/contacts/:cid', passenger, async (req, res) => {
 });
 
 router.post('/me/addresses', passenger, async (req, res) => {
-  const a = validate(req.body, { label: { required: true, max: 30 }, address: { required: true, max: 200 }, ...POINT });
+  const a = validate(req.body, { label: { required: true, max: MAX_TEXT.placeLabel }, address: { required: true, max: MAX_TEXT.address }, ...POINT });
   const doc = await User.findOneAndUpdate(
-    { _id: req.auth.id, [`savedAddresses.${MAX_ADDRESSES - 1}`]: { $exists: false } },
+    { _id: req.auth.id, [`savedAddresses.${MAX_PLACES - 1}`]: { $exists: false } },
     { $push: { savedAddresses: a } }, { new: true },
   );
-  if (!doc) throw new HttpError(409, `You can save up to ${MAX_ADDRESSES} places`);
+  if (!doc) throw new HttpError(409, `You can save up to ${MAX_PLACES} places`);
   res.status(201).json({ role: 'passenger', user: doc });
 });
 
@@ -154,7 +141,7 @@ router.get('/wallet', passenger, async (req, res) => {
 
 // ponytail: mock top-up — money appears instantly. Upgrade: Razorpay order + webhook-verified capture.
 router.post('/wallet', passenger, async (req, res) => {
-  const { amount } = validate(req.body, { amount: { required: true, type: 'integer', range: [50, 10000] } });
+  const { amount } = validate(req.body, { amount: { required: true, type: 'integer', range: [TOP_UP.min, TOP_UP.max] } });
   const user = await User.findByIdAndUpdate(req.auth.id, { $inc: { walletBalance: amount } }, { new: true });
   const payment = await Payment.create({ user: req.auth.id, amount, method: 'topup', status: 'success' });
   await notifyUser(req.auth.id, `${inr(amount)} added to your wallet.`);
@@ -181,7 +168,7 @@ router.put('/admin/users/:id', admin, async (req, res) => {
   const { status } = validate(req.body, { status: { required: true, oneOf: ACCOUNT_STATUS } });
   const user = await User.findByIdAndUpdate(idParam(req.params.id, 'User'), { status }, { new: true }).select('name email phone status walletBalance');
   if (!user) throw new HttpError(404, 'User not found');
-  if (status === 'blocked') await releaseBookedRide(user._id);
+  if (status === 'blocked') await releaseWaitingRide({ user: user._id }, 'the passenger account is blocked');
   res.json(user);
 });
 

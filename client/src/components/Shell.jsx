@@ -1,9 +1,9 @@
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorBoundary, Icon, Logo } from './ui.jsx';
 import { MapView } from './MapView.jsx';
 import { SosModal } from './SosModal.jsx';
-import { signOut, useApi, useLive, useSession } from '../api.js';
+import { getSession, signOut, useApi, useLive, useSession } from '../api.js';
 
 const noCounts = () => ({});
 
@@ -47,10 +47,12 @@ function Toasts({ role }) {
   );
 }
 
+// What a screen may ask of the shell around it: { showMap, openSos }.
+const ShellContext = createContext(null);
+export const useOpenSos = () => useContext(ShellContext).openSos;
 // On a phone the map is shown only by screens that ask for it; on a laptop it always sits beside the panel.
-const MapSwitch = createContext(() => {});
 export function useShowMap(on = true) {
-  const show = useContext(MapSwitch);
+  const { showMap: show } = useContext(ShellContext);
   useLayoutEffect(() => {
     if (!on) return undefined;
     show(true);
@@ -74,7 +76,6 @@ function AppLayout({ role, base, tabs, useCounts = noCounts, useMapView }) {
   // An SOS still active after a reload or closed tab reopens the screen (it re-attaches, no new alert) so she can stand it down.
   const activeSos = useApi('/sos/active');
   useEffect(() => { if (activeSos.data) setSosOpen(true); }, [activeSos.data]);
-  useLive(({ type }) => { if (type === 'sos:open') setSosOpen(true); }); // the off-route screen's own SOS button
   useEffect(() => { panel.current.scrollTop = 0; }, [pathname]);
 
   const links = (cls, icons) => tabs.map((t) => (
@@ -83,10 +84,13 @@ function AppLayout({ role, base, tabs, useCounts = noCounts, useMapView }) {
       {counts[t.to] ? <span className="count">{counts[t.to]}<span className="vh"> new</span></span> : null}
     </NavLink>
   ));
-  const sos = <button className="sos-btn" onClick={() => setSosOpen(true)} aria-label="Send SOS">SOS</button>;
+  const openSos = () => setSosOpen(true);
+  // The SOS screen stays up when the session has ended; the sign-in page waits until she closes it.
+  const closeSos = () => (getSession() ? setSosOpen(false) : location.assign('/signin'));
+  const sos = <button className="sos-btn" onClick={openSos} aria-label="Send SOS">SOS</button>;
 
   return (
-    <MapSwitch.Provider value={setWithMap}>
+    <ShellContext.Provider value={{ showMap: setWithMap, openSos }}>
       <div className={`app ${withMap ? 'with-map' : ''}`} {...(sosOpen ? { inert: '' } : {})}>
         <div className="app-map">
           <MapView wheel label="Map of the trip" {...view} />
@@ -99,20 +103,20 @@ function AppLayout({ role, base, tabs, useCounts = noCounts, useMapView }) {
         </main>
         <nav className="tabbar" aria-label="Main">{links('tab', true)}{sos}</nav>
       </div>
-      {sosOpen && <SosModal role={role} onClose={() => setSosOpen(false)} />}
+      {sosOpen && <SosModal role={role} onClose={closeSos} />}
       <Toasts role={role} />
-    </MapSwitch.Provider>
+    </ShellContext.Provider>
   );
 }
 
 // Control room and support desk: a header with the team's few sections, and the page below.
-export function DeskShell({ role, base, tabs, useCounts = noCounts, Provider = Fragment }) {
+export function DeskShell({ role, base, tabs, useCounts }) {
   const counts = useCounts();
   const session = useSession();
   const leave = useSignOut();
   const { pathname } = useLocation();
   return (
-    <Provider>
+    <>
       <div className="desk">
         <header className="desk-top">
           <Logo to={base} />
@@ -130,6 +134,6 @@ export function DeskShell({ role, base, tabs, useCounts = noCounts, Provider = F
         <ErrorBoundary key={pathname}><Outlet /></ErrorBoundary>
       </div>
       <Toasts role={role} />
-    </Provider>
+    </>
   );
 }

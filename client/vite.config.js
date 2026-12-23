@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     // Polling so file changes on the host bind mount reach the container.
     watch: { usePolling: true },
+    fs: { allow: ['.', '../shared'] },
     // OrbStack's HTTPS addresses (https://client.sherides.orb.local).
     allowedHosts: ['.orb.local'],
     // The browser talks to the API through this same address (/api → API container, WebSocket included), so the

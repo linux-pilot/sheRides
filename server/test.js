@@ -1,11 +1,12 @@
 // Runnable checks for non-trivial logic. Run: docker compose run --rm server node test.js
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
-import { authorize, FIELD, signToken, validate } from './middleware.js';
+import { dayPartOf, rangeText } from '../shared/reportFilters.mjs';
+import { authorize, signToken } from './middleware.js';
+import { periodOf } from './reports/period.js';
+import { distanceKm, distanceToPathM, fareFor, insideServiceArea, makeOtp, otpMatches } from './rideRules.js';
 import { detectFileType } from './uploads.js';
-import { canonicalPlate } from './models.js';
-import { distanceKm, distanceToPathM, distanceToSegmentM, fareFor, insideServiceArea, makeOtp, otpMatches, TIERS } from './rideRules.js';
-import { matchesTimeOfDay, resolveDateRange } from './routes/reports.js';
+import { FIELD, validate } from './validation.js';
 
 let passed = 0;
 const test = async (name, fn) => { await fn(); passed++; console.log(`ok - ${name}`); };
@@ -29,7 +30,7 @@ await test('missing, forged or expired token → 401', async () => {
   assert.throws(() => authorize(`Bearer ${old}`, ['admin']), { status: 401 });
 });
 
-await test('validate oneOf rejects other values (women-only gender rule)', async () => {
+await test('validate oneOf rejects other values', async () => {
   assert.throws(() => validate({ gender: 'male' }, { gender: { required: true, oneOf: ['female'] } }), { status: 400 });
 });
 
@@ -71,11 +72,8 @@ await test('distance: Kalupur Station → CG Road is ~4 km straight line; same p
 });
 
 await test('fare = base + per-km per tier, whole rupees; unknown and retired tiers refused', async () => {
-  for (const t of TIERS) {
-    assert.equal(fareFor(t.id, 0), t.base);
-    assert.equal(fareFor(t.id, 10) - fareFor(t.id, 0), 10 * t.perKm);
-    assert.ok(Number.isInteger(fareFor(t.id, 7.13)));
-  }
+  assert.deepEqual([0, 10, 7.13].map((km) => fareFor('lite', km)), [40, 160, 126]);
+  assert.deepEqual([0, 10, 7.13].map((km) => fareFor('prime', km)), [60, 220, 174]);
   assert.throws(() => fareFor('surge', 5));
   assert.throws(() => fareFor('night', 5)); // Night Guardian tier was retired
 });
@@ -95,26 +93,27 @@ await test('OTP check: exact match only, rejects wrong length / non-digits / non
   assert.equal(otpMatches(undefined, '048213'), false);
 });
 
+const toLine = (p, a, b) => distanceToPathM(p, [[a.lat, a.lng], [b.lat, b.lng]]);
 const A = { lat: 23.0365, lng: 72.5611 }; // CG Road, Navrangpura
 const B = { lat: 22.9962, lng: 72.6034 }; // Maninagar
 await test('deviation: a point on the route is ~0 m away', async () => {
   const mid = { lat: (A.lat + B.lat) / 2, lng: (A.lng + B.lng) / 2 };
-  assert.ok(distanceToSegmentM(mid, A, B) < 5);
-  assert.ok(distanceToSegmentM(A, A, B) < 1);
+  assert.ok(toLine(mid, A, B) < 5);
+  assert.ok(toLine(A, A, B) < 1);
 });
 
 await test('deviation: ~800 m sideways is over the 500 m threshold, ~200 m is not', async () => {
   const mid = { lat: (A.lat + B.lat) / 2, lng: (A.lng + B.lng) / 2 };
   const east = (m) => ({ lat: mid.lat, lng: mid.lng + m / (111320 * Math.cos((mid.lat * Math.PI) / 180)) });
-  const far = distanceToSegmentM(east(800), A, B);
-  const near = distanceToSegmentM(east(200), A, B);
+  const far = toLine(east(800), A, B);
+  const near = toLine(east(200), A, B);
   assert.ok(far > 500 && far < 800, `far ${far}`); // perpendicular distance is a bit less than the sideways shift
   assert.ok(near < 500, `near ${near}`);
 });
 
 await test('deviation: beyond the drop point measures from the drop, not the infinite line', async () => {
   const past = { lat: B.lat - 0.01, lng: B.lng + (B.lng - A.lng) * (0.01 / (A.lat - B.lat)) }; // ~1.1 km past B along the line
-  assert.ok(distanceToSegmentM(past, A, B) > 1000);
+  assert.ok(toLine(past, A, B) > 1000);
 });
 
 await test('deviation follows the road path, not the straight line', async () => {
@@ -122,7 +121,7 @@ await test('deviation follows the road path, not the straight line', async () =>
   const pa = [23.03, 72.55]; const pb = [23.03, 72.58]; const pc = [23.0, 72.58];
   const corner = { lat: 23.03, lng: 72.58 };
   assert.ok(distanceToPathM(corner, [pa, pb, pc]) < 1);
-  assert.ok(distanceToSegmentM(corner, { lat: pa[0], lng: pa[1] }, { lat: pc[0], lng: pc[1] }) > 2000);
+  assert.ok(distanceToPathM(corner, [pa, pc]) > 2000);
 });
 
 await test('geo-fence: Ahmedabad is inside the service area, Nadiad and Vadodara are outside', async () => {
@@ -130,11 +129,6 @@ await test('geo-fence: Ahmedabad is inside the service area, Nadiad and Vadodara
   assert.equal(insideServiceArea(B), true);
   assert.equal(insideServiceArea({ lat: 22.6916, lng: 72.8634 }), false); // Nadiad, ~48 km out
   assert.equal(insideServiceArea({ lat: 22.3072, lng: 73.1812 }), false); // Vadodara
-});
-
-await test('vehicle plates get one spelling, whatever the spacing or case', async () => {
-  for (const v of ['GJ01MX4821', 'gj 01 mx 4821', ' GJ 01MX  4821 ', 'GJ-01-MX-4821']) assert.equal(canonicalPlate(v), 'GJ 01 MX 4821');
-  assert.equal(canonicalPlate('22bh1234aa'), '22 BH 1234 AA');
 });
 
 const accepts = (field, given, stored) => assert.equal(validate({ v: given }, { v: FIELD[field] }).v, stored);
@@ -151,7 +145,7 @@ await test('phone: Indian mobiles starting 7, 8 or 9 only, stored in one spellin
 await test('names are letters only; plates and licences follow the Indian format', async () => {
   for (const v of ['Priya Sharma', "Anne-Marie D'Souza", 'K. Sunita', 'પ્રિયા શાહ']) accepts('name', v, v);
   refuses('name', ['A', '12345', 'Priya1', '<img src=x onerror=alert(1)>', '...']);
-  accepts('vehiclePlate', 'gj01mx4821', 'GJ 01 MX 4821');
+  for (const v of ['GJ01MX4821', 'gj 01 mx 4821', ' GJ 01MX  4821 ', 'GJ-01-MX-4821']) accepts('vehiclePlate', v, 'GJ 01 MX 4821');
   accepts('vehiclePlate', '22bh1234aa', '22 BH 1234 AA');
   refuses('vehiclePlate', ['QA 12345', 'XX 01 AB 1234', 'GJ 01', 'KA-01<b>']);
   accepts('licenseNumber', 'gj01 2015 0047263', 'GJ01 20150047263');
@@ -159,38 +153,41 @@ await test('names are letters only; plates and licences follow the Indian format
   refuses('licenseNumber', ['sfggg3434', 'GJ01 1234', 'XX01 20150047263']);
 });
 
-await test('report date ranges resolve IST boundaries for timelines, months and dates', async () => {
-  const now = new Date('2026-12-14T10:12:38.000Z'); // 2026-12-14 15:42:38 IST
-  const all = resolveDateRange({}, now);
-  assert.equal(all.timeline, 'all');
-  assert.equal(all.start, null);
-  assert.equal(all.end, null);
-
-  const today = resolveDateRange({ timeline: 'today' }, now);
-  assert.equal(today.fromYmd, '2026-12-14');
-  assert.equal(today.start.toISOString(), '2026-12-13T18:30:00.000Z');
-  assert.equal(today.end.toISOString(), '2026-12-14T18:29:59.999Z');
-
-  const febLeap = resolveDateRange({ month: '2024-02' }, now);
-  assert.equal(febLeap.timeline, 'month');
-  assert.equal(febLeap.fromYmd, '2024-02-01');
-  assert.equal(febLeap.toYmd, '2024-02-29');
-
-  const lastMonth = resolveDateRange({ timeline: 'last_month' }, now);
-  assert.equal(lastMonth.fromYmd, '2026-11-01');
-  assert.equal(lastMonth.toYmd, '2026-11-30');
-
-  assert.throws(() => resolveDateRange({ date: '2026-02-30' }, now), { status: 400 });
-  assert.throws(() => resolveDateRange({ dateFrom: '2026-12-10', dateTo: '2026-12-01' }, now), { status: 400 });
+await test('report periods start and end at midnight in India', async () => {
+  const now = new Date('2026-12-13T19:00:00.000Z'); // already 14 December in India
+  const period = (timeline, typed) => { const p = periodOf(timeline, typed, now); return [p.start?.toISOString(), p.end?.toISOString()]; };
+  assert.deepEqual(period('all'), [undefined, undefined]);
+  assert.deepEqual(period('today'), ['2026-12-13T18:30:00.000Z', '2026-12-14T18:29:59.999Z']);
+  assert.deepEqual(period('last_month'), ['2026-10-31T18:30:00.000Z', '2026-11-30T18:29:59.999Z']);
+  assert.deepEqual(period('month', { month: '2024-02' }), ['2024-01-31T18:30:00.000Z', '2024-02-29T18:29:59.999Z']);
+  assert.deepEqual(period('3m')[0], '2026-09-30T18:30:00.000Z');
+  assert.deepEqual(period('custom', { dateTo: '2026-12-01' }), [undefined, '2026-12-01T18:29:59.999Z']);
 });
 
-await test('report time-of-day buckets follow IST wall-clock hours', async () => {
-  const morningIst = new Date('2026-12-14T03:30:00.000Z'); // 09:00 IST
-  const nightIst = new Date('2026-12-14T17:00:00.000Z');   // 22:30 IST
-  assert.equal(matchesTimeOfDay(morningIst, 'morning'), true);
-  assert.equal(matchesTimeOfDay(morningIst, 'night'), false);
-  assert.equal(matchesTimeOfDay(nightIst, 'night'), true);
-  assert.equal(matchesTimeOfDay(nightIst, 'evening'), false);
+await test('time of day: each part starts on its hour and night runs past midnight', async () => {
+  const parts = Object.fromEntries([0, 5, 6, 11, 12, 16, 17, 20, 21, 23].map((h) => [h, dayPartOf(h).id]));
+  assert.deepEqual(parts, {
+    0: 'night', 5: 'night', 6: 'morning', 11: 'morning', 12: 'afternoon', 16: 'afternoon', 17: 'evening', 20: 'evening', 21: 'night', 23: 'night',
+  });
+});
+
+await test('a range says "no limit" only when no maximum was given', async () => {
+  assert.equal(rangeText(undefined, 0), '0–0');
+  assert.equal(rangeText('120', ''), '120–∞');
+  assert.equal(rangeText(1.5, undefined), '1.5–∞');
+});
+
+await test('an open-ended report period does not read like a single day', async () => {
+  const label = (typed) => periodOf('custom', typed).label;
+  assert.match(label({ dateFrom: '2026-12-10' }), /from 2026-12-10\)/);
+  assert.match(label({ dateTo: '2026-12-10' }), /\(to 2026-12-10\)/);
+  assert.match(label({ dateFrom: '2026-12-10', dateTo: '2026-12-10' }), /\(2026-12-10\)/);
+});
+
+await test('report periods refuse impossible, missing and reversed dates', async () => {
+  for (const [timeline, typed] of [['date', { date: '2026-02-30' }], ['date', {}], ['custom', {}], ['custom', { dateFrom: '2026-12-10', dateTo: '2026-12-01' }]]) {
+    assert.throws(() => periodOf(timeline, typed), { status: 400 }, `${timeline} ${JSON.stringify(typed)}`);
+  }
 });
 
 console.log(`\n${passed} passed`);
