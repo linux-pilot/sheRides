@@ -44,11 +44,11 @@ export function MapView({ center = AHMEDABAD, zoom = 13, markers = [], route, ci
     const refit = fitKey !== fitted.current;
     fitted.current = fitKey;
     if (circle) {
-      const c = L.circle([circle.center.lat, circle.center.lng], { radius: circle.radiusKm * 1000, color: '#ff5b8e', weight: 2, fillOpacity: 0.08 }).addTo(layer.current);
+      const c = L.circle([circle.center.lat, circle.center.lng], { radius: circle.radiusKm * 1000, color: 'var(--primary)', weight: 2, fillOpacity: 0.08 }).addTo(layer.current);
       if (refit && !route && markers.length < 2) map.current.fitBounds(c.getBounds(), { padding: [10, 10] });
     }
     if (route) {
-      const line = L.polyline(route, { color: '#ff5b8e', weight: 5, opacity: 0.9 }).addTo(layer.current);
+      const line = L.polyline(route, { color: 'var(--apple)', weight: 5, opacity: 0.9 }).addTo(layer.current);
       if (refit) map.current.fitBounds(line.getBounds(), { padding: [30, 30] });
     }
     markers.forEach((m) => {

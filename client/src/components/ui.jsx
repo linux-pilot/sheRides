@@ -76,7 +76,7 @@ const TONE = {
   completed: 'ok', approved: 'ok', active: 'ok', resolved: 'ok',
   pending: 'warn', open: 'warn', in_progress: 'warn', driver_assigned: 'warn',
   cancelled: 'bad', rejected: 'bad', blocked: 'bad', deviation: 'bad', sos: 'bad',
-  en_route: 'pink', otp_verified: 'pink', requested: 'pink', arrived: 'pink',
+  en_route: 'accent', otp_verified: 'accent', requested: 'accent', arrived: 'accent',
 };
 // "otp_verified" → "OTP verified", "in_progress" → "In progress" (sentence case; explicit labels shown as given).
 export const sentence = (v) => { const s = String(v).replace(/_/g, ' ').replace(/\botp\b/i, 'OTP'); return s[0].toUpperCase() + s.slice(1); };
@@ -89,7 +89,7 @@ export function Toggle({ on, onChange, label }) {
 }
 
 export function Stars({ n }) {
-  return <span className="pink" aria-label={`${n} of 5 stars`}>{'★'.repeat(n)}<span className="muted">{'★'.repeat(5 - n)}</span></span>;
+  return <span className="accent" aria-label={`${n} of 5 stars`}>{'★'.repeat(n)}<span className="muted">{'★'.repeat(5 - n)}</span></span>;
 }
 
 export function StarInput({ value, onChange }) {
@@ -97,7 +97,7 @@ export function StarInput({ value, onChange }) {
     <div className="row" role="radiogroup" aria-label="Rating" style={{ gap: '.15rem' }}>
       {[1, 2, 3, 4, 5].map((n) => (
         <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n > 1 ? 's' : ''}`}
-          className="star-btn" style={{ color: n <= value ? 'var(--pink)' : 'var(--muted)' }} onClick={() => onChange(n)}>★</button>
+          className="star-btn" style={{ color: n <= value ? 'var(--primary)' : 'var(--muted)' }} onClick={() => onChange(n)}>★</button>
       ))}
     </div>
   );

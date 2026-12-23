@@ -6,7 +6,7 @@ import { liveCar, MapView } from '../components/MapView.jsx';
 import { downloadFile, localEmit, openFile, request, useApi, useLive } from '../api.js';
 import { COMPLAINT_STATUS, REVIEW_FILTERS, RIDE_STATES, STATE_LABEL, TIER_NAME } from '../constants.js';
 
-const sosTint = { background: 'rgba(229,56,59,.2)', color: 'var(--sos)' };
+const sosTint = { background: 'var(--sos-soft)', color: 'var(--sos)' };
 const LIVE = ['ride:update', 'deviation:alert', 'ride:alert'];
 
 // Active rides with live driver positions (WebSocket `driver:location` moves the pins without refetching).
@@ -300,7 +300,7 @@ function Sos() {
                     {s.ride ? `${s.ride.pickup.address} → ${s.ride.drop.address} · ` : ''}{fmtDate(s.triggeredAt)}
                   </div>
                   {s.location?.lat != null && <a className="small" href={`https://www.openstreetmap.org/?mlat=${s.location.lat}&mlon=${s.location.lng}#map=17/${s.location.lat}/${s.location.lng}`} target="_blank" rel="noreferrer">Open location</a>}
-                  {s.contactsEmailed === false && <div className="small" style={{ color: 'var(--sos)' }}>Emergency contacts not all emailed. Call her{s.user?.phone ? `: ${s.user.phone}` : ''}.</div>}
+                  {s.contactsEmailed === false && <div className="small" style={{ color: 'var(--sos-text)' }}>Emergency contacts not all emailed. Call her{s.user?.phone ? `: ${s.user.phone}` : ''}.</div>}
                 </div>
                 <Badge value={s.status === 'active' ? 'sos' : 'resolved'} label={s.status === 'active' ? 'Active' : 'Resolved'} />
                 {s.status === 'active' && <button className="btn btn-ok btn-sm" onClick={() => resolve(s)}>Resolve</button>}

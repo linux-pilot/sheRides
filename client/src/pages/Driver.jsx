@@ -62,14 +62,14 @@ function Dashboard() {
       </PageHead>
       {(me.error || error) && <div className="error" role="alert">{me.error || error}</div>}
       {user && !approved && (
-        <div className="card row alert-card" style={{ marginBottom: '1.1rem', borderColor: 'var(--warn)' }}>
+        <div className="card row alert-card" style={{ marginBottom: '1.1rem', '--alert': 'var(--warn)' }}>
           <div className="stat-icon"><Icon name="shield" /></div>
           <div className="grow"><strong>Verification {user.verificationStatus}</strong><div className="muted small">{STATUS_NOTE[user.verificationStatus]}</div></div>
           <Link className="btn btn-primary btn-sm" to="/driver/profile">Open KYC</Link>
         </div>
       )}
       {current.data && (
-        <div className="card row alert-card" style={{ marginBottom: '1.1rem', borderColor: 'var(--pink)' }}>
+        <div className="card row alert-card" style={{ marginBottom: '1.1rem', '--alert': 'var(--primary)' }}>
           <div className="stat-icon"><Icon name="car" /></div>
           <div className="grow"><strong>Trip in progress · {STATE_LABEL[current.data.status]}</strong><div className="muted small">{current.data.pickup.address} → {current.data.drop.address}</div></div>
           <Link className="btn btn-primary btn-sm" to="/driver/trip">Open trip</Link>

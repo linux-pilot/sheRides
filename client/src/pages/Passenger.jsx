@@ -289,7 +289,7 @@ function LiveTracking() {
       <PageHead title="Live tracking" sub={`${ride.pickup.address} → ${ride.drop.address}`} />
       {deviated && (
         <div className="card row alert-card" style={{ marginBottom: '1.1rem' }} role="alert">
-          <div className="stat-icon" style={{ background: 'rgba(229,56,59,.2)', color: 'var(--sos)' }}><Icon name="alert" /></div>
+          <div className="stat-icon" style={{ background: 'var(--sos-soft)', color: 'var(--sos)' }}><Icon name="alert" /></div>
           <div className="grow"><strong>Your car is off the planned route</strong><div className="muted small">The control room has been notified. Press SOS if you feel unsafe.</div></div>
         </div>
       )}
@@ -442,7 +442,7 @@ function Wallet() {
                   <li key={p._id}>
                     <div className="stat-icon"><Icon name={credit ? 'plus' : 'car'} /></div>
                     <div className="grow"><strong>{credit ? 'Wallet top-up' : 'Ride fare'}</strong><div className="muted small">{fmtDate(p.createdAt)}{p.status === 'failed' && ' · payment failed'}</div></div>
-                    <strong style={{ color: credit ? 'var(--ok)' : p.status === 'failed' ? '#ff7b7d' : 'var(--cream)' }}>{credit ? '+' : '−'}{inr(p.amount)}</strong>
+                    <strong style={{ color: credit ? 'var(--ok)' : p.status === 'failed' ? 'var(--bad)' : 'var(--text)' }}>{credit ? '+' : '−'}{inr(p.amount)}</strong>
                   </li>
                 );
               })}
@@ -552,10 +552,10 @@ function Notifications() {
         {!data?.length ? <Empty loading={loading} error={error}>You're all caught up.</Empty> : (
           <ul className="list">
             {data.map((n) => (
-              <li key={n._id} style={{ opacity: n.isRead ? 0.6 : 1 }}>
+              <li key={n._id} style={{ opacity: n.isRead ? 0.9 : 1 }}>
                 <div className="stat-icon"><Icon name="bell" /></div>
                 <div className="grow">{n.message}<div className="muted small">{fmtDate(n.createdAt)}</div></div>
-                {!n.isRead && <span className="badge pink">New</span>}
+                {!n.isRead && <span className="badge accent">New</span>}
               </li>
             ))}
           </ul>

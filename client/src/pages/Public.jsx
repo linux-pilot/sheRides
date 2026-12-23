@@ -67,7 +67,7 @@ export function Home() {
       <PublicNav />
       <section className="hero">
         <div className="hero-main">
-          <span className="badge pink" style={{ alignSelf: 'flex-start' }}>For women, by women</span>
+          <span className="badge accent" style={{ alignSelf: 'flex-start' }}>For women, by women</span>
           <h1>Rides where safety is the <span className="grad-text">default</span> setting.</h1>
           <p>SheRides connects women passengers with verified women drivers, with SOS, live trip sharing and route monitoring built into every trip.</p>
           <div className="row wrap hero-cta">
@@ -89,14 +89,14 @@ export function Home() {
           <div className="sticker">100%<br />her</div>
           <div className="ride-peek">
             <div className="row">
-              <div className="avatar" style={{ width: 52, height: 52, borderRadius: 18, background: 'var(--purple)', color: 'var(--on-purple)' }}>A</div>
+              <div className="avatar" style={{ width: 52, height: 52, borderRadius: 18, background: 'var(--apple)', color: 'var(--on-apple)' }}>A</div>
               <div><strong>Your driver is 3 min away</strong><div className="muted small">Verified · KYC approved</div></div>
             </div>
             <div className="otp-row"><span className="muted small">Safety OTP</span><span className="otp">••••••</span></div>
           </div>
           <div className="hero-pills">
             <span style={{ background: 'var(--sos)', color: '#fff' }}>SOS</span>
-            <span style={{ flex: 2, background: 'var(--navy)', color: '#ffd9e3' }}>Trip shared live</span>
+            <span style={{ flex: 2, background: 'var(--text)', color: 'var(--surface-1)' }}>Trip shared live</span>
           </div>
         </div>
       </section>
@@ -121,7 +121,7 @@ export function Home() {
         <div className="grid g2" style={{ marginTop: '1.5rem' }}>
           {tiers.map((t) => (
             <div className="card lift" key={t.id}>
-              <div className="feature-icon" style={{ background: 'var(--pink-soft)', color: 'var(--pink)' }}><Icon name="car" /></div>
+              <div className="feature-icon" style={{ background: 'var(--primary-soft)', color: 'var(--link)' }}><Icon name="car" /></div>
               <h3>{t.name}</h3>
               <p className="muted">{t.desc}</p>
               <div className="stat-value">₹{t.base} <span className="muted small">+ ₹{t.perKm}/km</span></div>
@@ -178,7 +178,7 @@ function AuthLayout({ children, title, sub }) {
           <h1 style={{ fontSize: 'clamp(2.8rem, 5vw, 4.6rem)' }}>{title}</h1>
           <p style={{ fontSize: '1.15rem', fontWeight: 500, maxWidth: '26rem' }}>{sub}</p>
         </div>
-        <p className="small" style={{ opacity: .7 }}>SheRides is open to women only. Every driver is checked by our team.</p>
+        <p className="small">SheRides is open to women only. Every driver is checked by our team.</p>
       </div>
       <div className="auth-form">{children}</div>
     </div>
