@@ -19,9 +19,11 @@ const currentPosition = (ms = 3000) => new Promise((resolve) => {
 // ponytail: the police are not called for her: "Call 112" dials from her own phone. Upgrade path is Twilio.
 export function SosModal({ role, onClose }) {
   const me = useApi(role === 'passenger' ? '/me' : null, { keepScreen: true });
-  const [sos, setSos] = useState(null);
-  const live = useApi(sos ? '/sos/active' : null, { keepScreen: true }); // were the contacts really emailed?
-  useLive(({ type }) => { if (type === 'sos:mail') live.reload(); });
+  // The alert as the server has it now: were her contacts really emailed, and is it still open?
+  const [sent, setSent] = useState(false);
+  const live = useApi(sent ? '/sos/active' : null, { keepScreen: true });
+  useLive(({ type }) => { if (type === 'sos:mail' || type === 'sos:alert') live.reload(); });
+  const sos = live.data;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const title = useRef(null);
@@ -33,16 +35,16 @@ export function SosModal({ role, onClose }) {
       const loc = await currentPosition();
       try {
         const alert = await request('/sos', { method: 'POST', body: loc || {}, keepScreen: true });
-        if (alive) setSos(alert);
+        if (alive) { live.setData(alert); setSent(true); }
       } catch (err) {
-        if (alive) setError(`${err.message}. Call 112 now.`);
+        if (alive) setError(`${err.message}${/[.?!]$/.test(err.message) ? '' : '.'} Call 112 now.`);
       }
     })();
     return () => { alive = false; };
   }, []);
 
   useEffect(() => {
-    if (!sos || !navigator.geolocation) return undefined;
+    if (!sos?._id || !navigator.geolocation) return undefined;
     let last = 0;
     const watch = navigator.geolocation.watchPosition((p) => {
       if (Date.now() - last < 15000) return;
@@ -50,7 +52,7 @@ export function SosModal({ role, onClose }) {
       liveSend('sos:location', { lat: p.coords.latitude, lng: p.coords.longitude });
     }, () => {}, { enableHighAccuracy: true });
     return () => navigator.geolocation.clearWatch(watch);
-  }, [sos]);
+  }, [sos?._id]);
 
   const standDown = async () => {
     if (!sos) return onClose();
@@ -66,18 +68,21 @@ export function SosModal({ role, onClose }) {
   };
 
   const contacts = me.data?.user?.emergencyContacts || [];
-  const emailed = live.data?.contactsEmailed ?? sos?.contactsEmailed; // undefined while still sending
+  const closed = sent && !sos && !busy; // `busy`: she is standing it down herself, and this screen is about to go
+  const failed = !sent && !!error;
+  const emailed = failed ? false : sos?.contactsEmailed; // undefined while still sending
   return (
     <div className="sos-view" role="alertdialog" aria-modal="true" aria-labelledby="sos-title" aria-describedby="sos-desc">
-      <h1 id="sos-title" ref={title} tabIndex={-1} aria-live="assertive" style={{ outline: 0 }}>{sos ? 'SOS sent' : error ? 'SOS not sent' : 'Sending SOS…'}</h1>
+      <h1 id="sos-title" ref={title} tabIndex={-1} aria-live="assertive" style={{ outline: 0 }}>{closed ? 'SOS closed' : sent ? 'SOS sent' : failed ? 'SOS not sent' : 'Sending SOS…'}</h1>
       <p id="sos-desc">
-        {role === 'passenger'
-          ? 'Your location, driver and car go to the people below. Keep this screen open if you can.'
-          : 'Your location and trip go to our control room. Keep this screen open if you can.'}
+        {closed ? 'Our control room closed this SOS, or it was closed from another of your screens. If you still need help, call 112, or close this and press SOS again.'
+          : failed ? 'We could not confirm that anyone has been told.'
+            : role === 'passenger' ? 'Your location, driver and car go to the people below. Keep this screen open if you can.'
+              : 'Your location and trip go to our control room. Keep this screen open if you can.'}
       </p>
       {error && <div className="warn" role="alert">{error}</div>}
-      {emailed === false && contacts.length > 0 && <div className="warn" role="alert">We could not email everyone. Call them, or call 112.</div>}
-      <ul>
+      {!failed && emailed === false && contacts.length > 0 && <div className="warn" role="alert">We could not email everyone. Call them, or call 112.</div>}
+      {!closed && <ul>
         {contacts.map((c) => (
           <li key={c._id}>
             <Avatar name={c.name} />
@@ -91,14 +96,14 @@ export function SosModal({ role, onClose }) {
         {role === 'passenger' && me.data && !contacts.length && <li>You have not saved anyone to tell, so nobody was emailed. Call 112 if you are in danger.</li>}
         <li>
           <Avatar name="C" />
-          <div className="grow"><b>SheRides control room</b>{!sos ? 'Sending…' : sos.ride ? 'Alerted, and following your trip' : 'Alerted'}</div>
+          <div className="grow"><b>SheRides control room</b>{failed ? 'Not confirmed' : !sos ? 'Sending…' : sos.ride ? 'Alerted, and following your trip' : 'Alerted'}</div>
           {sos && <Icon name="check" size={26} width={2.6} />}
         </li>
-      </ul>
+      </ul>}
       <div className="actions">
         <a className="btn btn-white big" href="tel:112"><Icon name="phone" size={26} />Call 112</a>
         {/* Locked while sending: closing before the alert exists would let it go out with no stand-down. */}
-        <button className="btn btn-plain" onClick={standDown} disabled={busy || (!sos && !error)}>{sos || !error ? "I'm safe, stand down" : 'Close'}</button>
+        <button className="btn btn-plain" onClick={standDown} disabled={busy || (!sent && !error)}>{closed || failed ? 'Close' : "I'm safe, stand down"}</button>
       </div>
     </div>
   );

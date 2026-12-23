@@ -5,7 +5,7 @@ import {
 } from '../components/ui.jsx';
 import { liveCar, progress, tripView } from '../components/MapView.jsx';
 import { useOpenSos, useShowMap, useSignOut } from '../components/Shell.jsx';
-import { CallButton, Messages } from '../components/Chat.jsx';
+import { CallButton, MessageButton, Messages } from '../components/Chat.jsx';
 import { Help } from '../components/Tickets.jsx';
 import { DeleteAccount } from '../components/DeleteAccount.jsx';
 import { request, setSessionName, useAction, useApi, useLive } from '../api.js';
@@ -224,7 +224,7 @@ const DriverRow = ({ driver }) => (
   <div className="row">
     <Avatar name={driver.name} />
     <Two title={driver.name}><span className="verified"><Icon name="check" size={17} width={2.6} />{driver.rating ? `Verified, rated ${driver.rating}` : 'Verified, new driver'}</span></Two>
-    <Link className="icon-btn" to="/app/messages" aria-label={`Message ${firstName(driver)}`}><Icon name="chat" /></Link>
+    <MessageButton role="passenger" name={firstName(driver)} />
     <CallButton name={firstName(driver)} />
   </div>
 );

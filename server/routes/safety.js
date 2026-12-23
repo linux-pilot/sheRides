@@ -1,10 +1,10 @@
 // SOS: raising it, telling her people and the control room, and standing it down.
 // Admins receive `sos:alert` when an SOS is raised ({ id, status: 'active', name, raisedBy, location }) or resolved
-// ({ id, status: 'resolved' }). The passenger and admins receive `sos:mail` { id, ok, name }: were her contacts emailed?
+// ({ id, status: 'resolved' }); whoever raised it receives the second one too. The passenger and admins receive `sos:mail` { id, ok, name }: were her contacts emailed?
 import { Router } from 'express';
 import { ACTIVE_STATUSES, ON_BOARD_STATUSES } from '../../shared/rules.mjs';
 import { requireRole } from '../middleware.js';
-import { ACCOUNT_MODEL, isDuplicate, ownedBy, Ride, SosAlert, User } from '../models.js';
+import { ACCOUNT_MODEL, isDuplicate, ownedBy, OWNER_FIELD, Ride, SosAlert, User } from '../models.js';
 import { driverLine, mailContacts, mapLink, notifyUser } from '../notify.js';
 import { emit, emitRole } from '../realtime.js';
 import { endedWithin } from '../rideFlow.js';
@@ -134,7 +134,9 @@ router.post('/sos/:id/resolve', requireRole('passenger', 'driver', 'admin', { bl
   const filter = { _id: idParam(req.params.id, 'SOS'), ...(self ? activeSos(req.auth) : { status: 'active' }) };
   const sos = await SosAlert.findOneAndUpdate(filter, { status: 'resolved', resolvedAt: new Date() }, { new: true });
   if (!sos) throw new HttpError(404, 'No active SOS to resolve');
-  emitRole('admin', 'sos:alert', { id: String(sos._id), status: 'resolved' });
+  const event = { id: String(sos._id), status: 'resolved' };
+  emit(sos.raisedBy, sos[OWNER_FIELD[sos.raisedBy]], 'sos:alert', event);
+  emitRole('admin', 'sos:alert', event);
 
   const passenger = sos.user && (await User.findById(sos.user));
   if (passenger) {

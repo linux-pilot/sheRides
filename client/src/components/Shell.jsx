@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorBoundary, Icon, Logo } from './ui.jsx';
 import { MapView } from './MapView.jsx';
 import { SosModal } from './SosModal.jsx';
-import { getSession, signOut, useApi, useLive, useSession } from '../api.js';
+import { PAST_STATUSES } from '../../../shared/rules.mjs';
+import { getSession, ROLE_HOME, signOut, useApi, useLive, useSession } from '../api.js';
 
 const noCounts = () => ({});
 
@@ -12,16 +13,20 @@ export function useSignOut() {
   return () => { if (window.confirm('Sign out of SheRides?')) { signOut(); nav('/', { replace: true }); } };
 }
 
+const chatPath = (role) => `${ROLE_HOME[role]}/messages`;
+
 // Live toasts. The server sends `notification` only to passengers, `sos:alert` only to admins, and
-// `deviation:alert` and `ride:alert` to the ride's passenger and driver and to admins.
+// `deviation:alert`, `ride:alert` and (not to admins) `chat:message` to the ride's passenger and driver.
 // Trip steps are only read out (not drawn) on the Ride screen, which is showing the same thing.
 function Toasts({ role }) {
   const { pathname } = useLocation();
+  const chat = chatPath(role);
   const [items, setItems] = useState([]);
+  const drop = (id) => setItems((list) => list.filter((x) => x.id !== id));
   const push = (t) => {
     const id = Math.random().toString(36).slice(2);
     setItems((list) => [...list.slice(-2), { ...t, id }]);
-    setTimeout(() => setItems((list) => list.filter((x) => x.id !== id)), t.alert ? 12000 : 6000);
+    setTimeout(() => drop(id), t.alert ? 12000 : 6000);
   };
   useLive(({ type, data }) => {
     if (type === 'notification') push({ text: data.message, alert: data.alert, quiet: pathname === '/app' && data.trip && data.trip !== 'cancelled' });
@@ -33,23 +38,25 @@ function Toasts({ role }) {
         ? { alert: true, text: `Off route: the car is ${data.offM} m from the planned way.` }
         : { text: 'Back on the planned route.' });
     }
+    if (type === 'chat:message' && data.sender !== role && pathname !== chat) push({ to: chat, text: `Your ${data.sender}: ${data.message}` });
     if (type === 'sos:alert' && data.status === 'active') push({ alert: true, text: `SOS from ${data.name} (${data.raisedBy}). It is first in the queue.` });
   });
   return (
     <div className="toasts" aria-live="assertive">
       {items.map((t) => (
         <div key={t.id} className={t.quiet ? 'vh' : `toast ${t.alert ? 'alert' : ''}`} role={t.alert ? 'alert' : 'status'}>
-          <span className="grow">{t.text}</span>
-          {!t.quiet && <button className="icon-btn" aria-label="Dismiss" onClick={() => setItems((l) => l.filter((x) => x.id !== t.id))}><Icon name="x" size={18} /></button>}
+          {t.to ? <Link className="grow" to={t.to} onClick={() => drop(t.id)}>{t.text}</Link> : <span className="grow">{t.text}</span>}
+          {!t.quiet && <button className="icon-btn" aria-label="Dismiss" onClick={() => drop(t.id)}><Icon name="x" size={18} /></button>}
         </div>
       ))}
     </div>
   );
 }
 
-// What a screen may ask of the shell around it: { showMap, openSos }.
+// What a screen may ask of the shell around it: { showMap, openSos, unread }.
 const ShellContext = createContext(null);
 export const useOpenSos = () => useContext(ShellContext).openSos;
+export const useUnread = () => useContext(ShellContext).unread;
 // On a phone the map is shown only by screens that ask for it; on a laptop it always sits beside the panel.
 export function useShowMap(on = true) {
   const { showMap: show } = useContext(ShellContext);
@@ -66,13 +73,27 @@ export function AppShell({ Provider, ...props }) {
   return <Provider><AppLayout {...props} /></Provider>;
 }
 
+// Chat messages that came in while she was on another screen, until she opens the chat or the trip ends.
+// ponytail: counted in the browser, so a reload starts at 0. Upgrade: a read time per side on the ride.
+function useUnreadCount(role, pathname) {
+  const [unread, setUnread] = useState(0);
+  const reading = pathname === chatPath(role);
+  useLive(({ type, data }) => {
+    if (type === 'chat:message' && data.sender !== role && !reading) setUnread((n) => n + 1);
+    if (type === 'ride:update' && PAST_STATUSES.includes(data.status)) setUnread(0);
+  });
+  useEffect(() => { if (reading) setUnread(0); }, [reading]);
+  return unread;
+}
+
 function AppLayout({ role, base, tabs, useCounts = noCounts, useMapView }) {
-  const counts = useCounts();
+  const { pathname } = useLocation();
+  const unread = useUnreadCount(role, pathname);
+  const counts = { '': unread, ...useCounts() }; // the chat belongs to the trip, on the first tab
   const view = useMapView();
   const [withMap, setWithMap] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
   const panel = useRef(null);
-  const { pathname } = useLocation();
   // An SOS still active after a reload or closed tab reopens the screen (it re-attaches, no new alert) so she can stand it down.
   const activeSos = useApi('/sos/active');
   useEffect(() => { if (activeSos.data) setSosOpen(true); }, [activeSos.data]);
@@ -90,7 +111,7 @@ function AppLayout({ role, base, tabs, useCounts = noCounts, useMapView }) {
   const sos = <button className="sos-btn" onClick={openSos} aria-label="Send SOS">SOS</button>;
 
   return (
-    <ShellContext.Provider value={{ showMap: setWithMap, openSos }}>
+    <ShellContext.Provider value={{ showMap: setWithMap, openSos, unread }}>
       <div className={`app ${withMap ? 'with-map' : ''}`} {...(sosOpen ? { inert: '' } : {})}>
         <div className="app-map">
           <MapView wheel label="Map of the trip" {...view} />

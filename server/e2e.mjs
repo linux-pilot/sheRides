@@ -671,6 +671,7 @@ async function section3() {
   is('passenger stands down → 200', await api('POST', `/sos/${sos._id}/resolve`, { token: P.token }), 200);
   is('resolve twice → 404', await api('POST', `/sos/${sos._id}/resolve`, { token: P.token }), 404);
   check('admin gets resolved event', !!(await ws.A.waitFor('sos:alert', (d) => d.id === sos._id && d.status === 'resolved')));
+  check('whoever raised it gets the resolved event', !!(await ws.P.waitFor('sos:alert', (d) => d.id === sos._id && d.status === 'resolved')));
   check('contacts told she is safe', (await mailsWhen(kin[1], /is safe/)).length === 1);
   check('contacts got exactly one SOS email despite two taps', (await mailsTo(kin[0], /URGENT: SOS/)).length === 1);
 
@@ -680,6 +681,9 @@ async function section3() {
   check('driver SOS tied to passenger + uses last GPS', r.body.user === P.id && r.body.raisedBy === 'driver' && r.body.location?.lat != null, r.body);
   check('driver SOS emails the passenger\'s contacts', (await mailsWhen(kin[0], /URGENT: SOS/, 2)).length === 2);
   is('admin resolves driver SOS → 200', await api('POST', `/sos/${r.body._id}/resolve`, { token: await admin() }), 200);
+  check('driver told live that the control room closed her SOS', !!(await ws.D.waitFor('sos:alert', (d) => d.id === r.body._id && d.status === 'resolved')));
+  await sleep(300);
+  check('…and nobody else on the site is', ws.Q.count('sos:alert') === 0 && ws.P.count('sos:alert', (d) => d.id === r.body._id) === 0);
   check('passenger told control room resolved it', !!(await ws.P.waitFor('notification', (d) => /resolved by the control room/.test(d.message))));
 
   // SOS with no ride and no contacts still works

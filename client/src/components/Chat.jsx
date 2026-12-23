@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Avatar, Empty, firstName, Icon, Message, Screen, Two } from './ui.jsx';
+import { useUnread } from './Shell.jsx';
 import { request, ROLE_HOME, useAction, useApi, useLive } from '../api.js';
 import { MAX_TEXT } from '../../../shared/rules.mjs';
 
@@ -13,6 +15,16 @@ export const CallButton = ({ name }) => (
   <button type="button" className="icon-btn" aria-label={`Call ${name}, numbers hidden`}
     onClick={() => alert('This would call through a SheRides number, so neither of you sees the other\'s. (Demo: no phone provider is connected.)')}><Icon name="phone" /></button>
 );
+
+// Opens the chat and shows how many messages wait there: a round button, or a wide one with the word on it.
+export function MessageButton({ role, name, wide }) {
+  const unread = useUnread();
+  return (
+    <Link className={wide ? 'btn btn-plain grow' : 'icon-btn'} to={`${ROLE_HOME[role]}/messages`} aria-label={`Message ${name}${unread ? `, ${unread} new` : ''}`}>
+      <Icon name="chat" />{wide && 'Message'}{unread > 0 && <span className="count">{unread}</span>}
+    </Link>
+  );
+}
 
 // Masked chat with the other person on the current trip. Phone numbers are never exchanged.
 export function Messages({ role }) {

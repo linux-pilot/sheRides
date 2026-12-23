@@ -5,7 +5,7 @@ import {
 } from '../components/ui.jsx';
 import { liveCar, progress, tripView } from '../components/MapView.jsx';
 import { useShowMap, useSignOut } from '../components/Shell.jsx';
-import { CallButton, Messages } from '../components/Chat.jsx';
+import { CallButton, MessageButton, Messages } from '../components/Chat.jsx';
 import { Help } from '../components/Tickets.jsx';
 import { DeleteAccount } from '../components/DeleteAccount.jsx';
 import { liveSend, openFile, request, uploadDocument, useAction, useApi, useLive } from '../api.js';
@@ -199,7 +199,7 @@ function Request() {
 
 const Passenger = ({ person, children }) => (
   <div className="row"><Avatar name={person?.name} /><Two title={person?.name}>{children}</Two>
-    <Link className="icon-btn" to="/driver/messages" aria-label={`Message ${firstName(person)}`}><Icon name="chat" /></Link><CallButton name={firstName(person)} /></div>
+    <MessageButton role="driver" name={firstName(person)} /><CallButton name={firstName(person)} /></div>
 );
 // Opens the phone's maps app. Only the place itself is passed on.
 const Directions = ({ to }) => (
@@ -319,7 +319,7 @@ function Driving() {
           : hasRoadRoute(ride) && <div className="notice ok"><Icon name="check" size={24} width={2.6} />You’re on the planned route</div>}
       <Message msg={msg} />
       <button className="btn btn-go big" style={{ fontSize: '1.3rem' }} disabled={busy} onClick={finish}>{busy ? 'Finishing…' : `Finish trip at ${ride.drop.address}`}</button>
-      <div className="row"><Directions to={ride.drop} /><Link className="btn btn-plain grow" to="/driver/messages"><Icon name="chat" />Message</Link></div>
+      <div className="row"><Directions to={ride.drop} /><MessageButton role="driver" name={firstName(ride.user)} wide /></div>
       <DemoGps />
     </Screen>
   );

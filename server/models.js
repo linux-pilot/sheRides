@@ -169,7 +169,7 @@ export const Payment = model('Payment', new Schema({
 export const ACCOUNT_MODEL = { passenger: User, driver: Driver, admin: Admin, support: SupportTeam };
 export const ROLES = Object.keys(ACCOUNT_MODEL);
 // Which field of a ride, SOS alert or ticket points at the passenger or driver it belongs to.
-const OWNER_FIELD = { passenger: 'user', driver: 'driver' };
+export const OWNER_FIELD = { passenger: 'user', driver: 'driver' };
 // Filter for the records of whoever is signed in.
 export const ownedBy = ({ role, id }) => ({ [OWNER_FIELD[role]]: id });
 export const isDuplicate = (err) => err.code === 11000; // a unique index refused the write
