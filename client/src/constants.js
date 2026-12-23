@@ -11,15 +11,11 @@ export const STATE_LABEL = {
   completed: 'Trip completed',
   cancelled: 'Cancelled',
 };
-// Before the driver enters the OTP: the passenger sees her code and may still cancel.
-export const OTP_PENDING = ['requested', 'driver_assigned'];
 // Route deviation is checked in these states.
 export const MONITORED = ['otp_verified', 'en_route'];
-export const PAST = ['completed', 'cancelled'];
 // After OTP verification the driver moves the trip forward one step at a time.
 export const NEXT_STATUS = { otp_verified: 'en_route', en_route: 'arrived', arrived: 'completed' };
 export const REVIEW_FILTERS = ['pending', 'approved', 'rejected', 'all'];
-export const TICKET_STATUS = ['open', 'in_progress', 'resolved'];
 export const COMPLAINT_STATUS = ['open', 'investigating', 'resolved'];
 
 // `night` is a retired tier: it can no longer be booked, the name is kept so old ride history still reads correctly.

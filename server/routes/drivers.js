@@ -12,7 +12,7 @@ import { Router } from 'express';
 import { ACCOUNT_STATUS, AVAILABILITY, DOC_TYPES, Driver, LICENCE, Rating, REVIEW_STATUS, Ride } from '../models.js';
 import { HttpError, idParam, requireRole, validate } from '../middleware.js';
 import { DRIVER_BUSY_STATUSES, localDate, TIME_ZONE } from '../rideRules.js';
-import { emit } from '../realtime.js';
+import { emit, emitRole } from '../realtime.js';
 import { receiveFile, removeUpload, saveUpload, sendUpload } from '../uploads.js';
 import { ratingsOfDriver, releaseAcceptedRide } from './rides.js';
 
@@ -50,6 +50,7 @@ router.post('/driver/documents', driver, receiveFile, async (req, res) => {
     throw err;
   }
   await removeUpload(oldPath);
+  emitRole('admin', 'drivers:changed', { id: String(me._id) }); // something new to check
   res.status(201).json(me);
 });
 
@@ -65,17 +66,18 @@ router.get('/driver/earnings', driver, async (req, res) => {
   const rides = await Ride.find({ driver: req.auth.id, status: 'completed' }).select('fare endTime').lean();
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(Date.now() - (6 - i) * 86400000);
-    return { key: localDate(d), day: d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: TIME_ZONE }), amount: 0 };
+    return { key: localDate(d), day: d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: TIME_ZONE }), amount: 0, trips: 0 };
   });
   const byKey = new Map(days.map((d) => [d.key, d]));
   let weekTrips = 0;
   for (const r of rides) {
     const d = byKey.get(localDate(r.endTime));
-    if (d) { d.amount += r.fare; weekTrips += 1; }
+    if (d) { d.amount += r.fare; d.trips += 1; weekTrips += 1; }
   }
   const me = await Driver.findById(req.auth.id).select('walletBalance');
   res.json({
     today: days[6].amount,
+    todayTrips: days[6].trips,
     week: days.reduce((s, d) => s + d.amount, 0),
     weekTrips,
     totalTrips: rides.length,

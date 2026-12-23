@@ -37,7 +37,7 @@ const MAX_FAILS = 10;
 const MAX_ACCOUNT_FAILS = 100;
 const FAIL_WINDOW_MS = 15 * 60_000;
 const attempts = new Map(); // "role:email|ip" or "role:email" → { n, until }
-export function takeAttempt(key, max = MAX_FAILS) {
+export function takeAttempt(key, max = MAX_FAILS, what = 'failed sign-ins') {
   const now = Date.now();
   let a = attempts.get(key);
   if (!a || a.until <= now) {
@@ -45,7 +45,7 @@ export function takeAttempt(key, max = MAX_FAILS) {
     attempts.set(key, a);
     if (attempts.size > 10_000) for (const [k, v] of attempts) if (v.until <= now) attempts.delete(k);
   }
-  if (a.n >= max) throw new HttpError(429, `Too many failed sign-ins. Try again in ${Math.ceil((a.until - now) / 60_000)} minutes.`);
+  if (a.n >= max) throw new HttpError(429, `Too many ${what}. Try again in ${Math.ceil((a.until - now) / 60_000)} minutes.`);
   a.n += 1;
   return a;
 }

@@ -3,40 +3,47 @@ import { Component } from 'react';
 import { Link } from 'react-router-dom';
 
 export const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
-export const fmtDate = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const fmtDate = (d) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+export const firstName = (person) => (person?.name || '').split(' ')[0];
+export const minutes = (n) => `${n} minute${n === 1 ? '' : 's'}`;
+// "just now", "4 min ago", "3 h ago", then the date.
+export function ago(d) {
+  const min = Math.floor((Date.now() - new Date(d)) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  return min < 24 * 60 ? `${Math.floor(min / 60)} h ago` : fmtDate(d);
+}
 
 const PATHS = {
-  home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  work: 'M4 8h16v11H4zM9 8V5h6v3',
   pin: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
-  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
-  chat: 'M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.4A8 8 0 1 1 21 12z',
-  wallet: 'M3 7h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7l2-3h11v3M16 13.5h2',
-  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  clock: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 7.5V12l3 2',
+  chat: 'M4 5h16v11H10l-4 4v-4H4z',
+  wallet: 'M4 7h15v12H4zM4 7l11-3v3M15 13h1',
   bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
-  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
-  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1',
-  car: 'M5 16l1.5-5A2 2 0 0 1 8.4 9.5h7.2a2 2 0 0 1 1.9 1.5L19 16M3 16h18v3H3zM7 19v2M17 19v2',
-  ticket: 'M3 9V6h18v3a3 3 0 0 0 0 6v3H3v-3a3 3 0 0 0 0-6z',
-  chart: 'M4 20V10M10 20V4M16 20v-8M2 20h20',
-  alert: 'M12 3l10 18H2zM12 10v5M12 18v.5',
-  star: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z',
-  check: 'M5 12l5 5 9-10',
+  user: 'M12 11.8a3.8 3.8 0 1 0 0-7.6 3.8 3.8 0 0 0 0 7.6zM4.5 20c1-4.5 4-6 7.5-6s6.5 1.5 7.5 6',
+  car: 'M4 16v-4l2-5h12l2 5v4zM4 12h16M7.5 18.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6zM16.5 18.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z',
+  list: 'M5 7h14M5 12h14M5 17h9',
+  chart: 'M5 19v-6M12 19V6M19 19v-9',
+  alert: 'M12 4l9 16H3zM12 10v4.5M12 17.2v.1',
+  star: 'M12 4l2.5 5.2 5.7.7-4.2 3.9 1.1 5.7L12 16.7l-5.1 2.8L8 13.8 3.8 9.9l5.7-.7z',
+  check: 'M5 12.5l4.5 4.5L19 7',
   x: 'M6 6l12 12M18 6L6 18',
-  logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
-  menu: 'M4 6h16M4 12h16M4 18h16',
-  send: 'M4 12l16-8-6 16-3-7z',
-  plus: 'M12 5v14M5 12h14',
-  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a6 6 0 0 1 4 7',
-  route: 'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7',
-  phone: 'M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z',
+  back: 'M15 5l-7 7 7 7',
+  next: 'M9 5l7 7-7 7',
+  search: 'M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM16 16l4 4',
+  eye: 'M3 12c2.5-4.5 5.5-6.5 9-6.5s6.5 2 9 6.5c-2.5 4.5-5.5 6.5-9 6.5S5.5 16.5 3 12zM12 14.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6z',
+  nav: 'M12 3l7 17-7-4-7 4z',
+  send: 'M4 12l16-8-6 16-3-6z',
+  erase: 'M9 6h11v12H9l-6-6zM12.5 9.5l5 5M17.5 9.5l-5 5',
+  phone: 'M6 4h3l1.5 4.5L8.5 10a11 11 0 0 0 5.5 5.5l1.5-2L20 15v3a2 2 0 0 1-2 2A14 14 0 0 1 4 6a2 2 0 0 1 2-2z',
   download: 'M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
-  filter: 'M3 5h18l-7 8v6l-4-2v-4z',
-  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.5 2.5 0 0 1 5 .8c0 1.7-2.5 2-2.5 3.7M12 17h.01',
 };
 
-export function Icon({ name, size = 20 }) {
+export function Icon({ name, size = 22, width = 1.9 }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={PATHS[name]} />
     </svg>
   );
@@ -51,80 +58,94 @@ export function Logo({ to = '/' }) {
   );
 }
 
-export function Stat({ icon, label, value }) {
+// Things to match by eye: the car's number plate, and the ride code as one tile per digit.
+export const Plate = ({ children, size = '' }) => <div className={`plate ${size}`}><span>{children}</span></div>;
+export const Code = ({ digits, size = '', children }) => (
+  <div className={`code ${size}`}>
+    {!children && <span className="vh" style={{ display: 'block' }}>{`Code ${[...digits].join(' ')}`}</span>}
+    {Array.from({ length: 6 }, (_, i) => <span key={i} aria-hidden="true">{digits[i] || ''}</span>)}
+    {children}
+  </div>
+);
+export const Avatar = ({ name }) => <span className="avatar" aria-hidden="true">{(name || '?')[0]}</span>;
+export const Two = ({ title, children }) => <div className="two"><b>{title}</b>{children && <span>{children}</span>}</div>;
+
+// One screen in the passenger/driver panel.
+export function Screen({ title, sub, back, fill, children }) {
   return (
-    <div className="card stat lift">
-      <div className="stat-icon"><Icon name={icon} /></div>
-      <div>
-        <div className="stat-value">{value}</div>
-        <div className="stat-label">{label}</div>
-      </div>
+    <div className={`screen ${fill ? 'fill' : ''}`}>
+      {back && <Link className="back" to={back}><Icon name="back" size={20} />Back</Link>}
+      {title && <div className="stack tight"><h1>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>}
+      {children}
     </div>
   );
 }
-
-export function Card({ title, action, children, className = '', style }) {
+export function Section({ title, action, children }) {
   return (
-    <section className={`card ${className}`} style={style}>
-      {title && <div className="card-title"><h3>{title}</h3>{action}</div>}
+    <section className="stack" style={{ gap: '.6rem' }}>
+      {title && <div className="row spread"><h2>{title}</h2>{action}</div>}
       {children}
     </section>
   );
 }
 
-const TONE = {
-  completed: 'ok', approved: 'ok', active: 'ok', resolved: 'ok',
-  pending: 'warn', open: 'warn', in_progress: 'warn', driver_assigned: 'warn',
-  cancelled: 'bad', rejected: 'bad', blocked: 'bad', deviation: 'bad', sos: 'bad',
-  en_route: 'accent', otp_verified: 'accent', requested: 'accent', arrived: 'accent',
-};
-// "otp_verified" → "OTP verified", "in_progress" → "In progress" (sentence case; explicit labels shown as given).
-export const sentence = (v) => { const s = String(v).replace(/_/g, ' ').replace(/\botp\b/i, 'OTP'); return s[0].toUpperCase() + s.slice(1); };
-export function Badge({ value, label }) {
-  return <span className={`badge ${TONE[value] || ''}`}>{label || sentence(value)}</span>;
+export function Card({ title, action, children }) {
+  return (
+    <section className="card">
+      {title && <div className="card-title"><h2>{title}</h2>{action}</div>}
+      {children}
+    </section>
+  );
 }
+export const Stat = ({ label, value }) => <div className="stat"><b>{value}</b><span>{label}</span></div>;
+
+const TONE = {
+  completed: 'ok', approved: 'ok', active: 'ok', resolved: 'ok', success: 'ok',
+  pending: 'warn', open: 'warn', in_progress: 'warn', investigating: 'warn',
+  cancelled: 'bad', rejected: 'bad', blocked: 'bad', failed: 'bad', off_route: 'sos', sos: 'sos',
+};
+// "in_progress" → "In progress" (explicit labels shown as given).
+export const sentence = (v) => { const s = String(v).replace(/_/g, ' '); return s[0].toUpperCase() + s.slice(1); };
+export const State = ({ value, label }) => <span className={`state ${TONE[value] || ''}`}>{label || sentence(value)}</span>;
 
 export function Toggle({ on, onChange, label }) {
-  return <button type="button" className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
+  return <button type="button" className={`toggle ${on ? 'on' : ''}`} role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}><span /></button>;
 }
 
 export function Stars({ n }) {
-  return <span className="accent" aria-label={`${n} of 5 stars`}>{'★'.repeat(n)}<span className="muted">{'★'.repeat(5 - n)}</span></span>;
+  return <span className="rated" role="img" aria-label={`${n} of 5 stars`}>{'★'.repeat(n)}<i>{'★'.repeat(5 - n)}</i></span>;
 }
 
 export function StarInput({ value, onChange }) {
   return (
-    <div className="row" role="radiogroup" aria-label="Rating" style={{ gap: '.15rem' }}>
+    <div className="stars" role="radiogroup" aria-label="Rating">
       {[1, 2, 3, 4, 5].map((n) => (
         <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n > 1 ? 's' : ''}`}
-          className="star-btn" style={{ color: n <= value ? 'var(--primary)' : 'var(--muted)' }} onClick={() => onChange(n)}>★</button>
+          className={n <= value ? 'on' : ''} onClick={() => onChange(n)}><Icon name="star" size={42} width={1.5} /></button>
       ))}
     </div>
   );
 }
 
+export function Message({ msg }) {
+  if (msg.error) return <div className="error" role="alert">{msg.error}</div>;
+  return msg.ok ? <div className="ok-msg" role="status">{msg.ok}</div> : null;
+}
+
 export function Empty({ loading, error, children }) {
   if (error) return <div className="error" role="alert">{error}</div>;
-  return <p className="muted" style={{ margin: 0 }}>{loading ? 'Loading…' : children}</p>;
+  return <p className="muted">{loading ? 'Loading…' : children}</p>;
 }
 
-export function PageHead({ title, sub, children }) {
-  return (
-    <div className="topbar">
-      <div><h1>{title}</h1>{sub && <p className="muted" style={{ margin: 0 }}>{sub}</p>}</div>
-      {children && <div className="row wrap">{children}</div>}
-    </div>
-  );
-}
-
+// The tallest bar is drawn darker, so the best day reads at a glance.
 export function Bars({ data, label, value }) {
   const max = Math.max(1, ...data.map(value));
   return (
     <div className="bars" role="img" aria-label={data.map((d) => `${label(d)}: ${value(d)}`).join(', ')}>
-      {data.map((d, i) => (
-        <div key={label(d)}>
-          <small>{value(d)}</small>
-          <span style={{ height: `${(value(d) / max) * 100}%`, animationDelay: `${i * 60}ms` }} />
+      {data.map((d) => (
+        <div key={label(d)} className={!value(d) ? 'none' : value(d) === max ? 'top' : ''}>
+          <small>{value(d) || ''}</small>
+          <span style={{ height: `${(value(d) / max) * 100}%` }} />
           {label(d)}
         </div>
       ))}
@@ -132,7 +153,7 @@ export function Bars({ data, label, value }) {
   );
 }
 
-// Catches a crash in part of the UI so the rest (sidebar, SOS) keeps working.
+// Catches a crash in part of the UI so the rest (tabs, SOS) keeps working.
 export class ErrorBoundary extends Component {
   constructor(props) { super(props); this.state = { error: null }; }
   static getDerivedStateFromError(error) { return { error }; }
@@ -140,10 +161,10 @@ export class ErrorBoundary extends Component {
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="card" role="alert" style={{ maxWidth: 520, margin: this.props.full ? '4rem auto' : '1rem 0' }}>
-        <h3>Something went wrong on this page</h3>
-        <p className="muted small">{this.props.full ? 'The app hit an unexpected error.' : 'The rest of SheRides still works — SOS is always available.'} Reloading usually fixes it.</p>
-        <button className="btn btn-primary btn-sm" onClick={() => window.location.reload()}>Reload</button>
+      <div className="screen" role="alert" style={{ maxWidth: 520 }}>
+        <h2>Something went wrong on this page</h2>
+        <p>{this.props.full ? 'The app hit an unexpected error.' : 'The rest of SheRides still works, and so does SOS.'} Reloading usually fixes it.</p>
+        <button className="btn btn-go" onClick={() => window.location.reload()}>Reload</button>
       </div>
     );
   }

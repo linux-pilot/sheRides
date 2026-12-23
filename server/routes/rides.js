@@ -1,5 +1,6 @@
 // Booking, fare estimate, safety OTP, ride lifecycle, live driver location + deviation, ratings and masked chat.
 //   GET  /tiers                          public
+//   POST /fares                          public       { pickup, drop } → { km, durationMin, fares }  (home page)
 //   POST /rides/estimate                 passenger    { pickup, drop } → { km, durationMin, route, fares }
 //   POST /rides                          passenger    book → ride (with OTP)
 //   GET  /rides/active                   passenger|driver
@@ -22,6 +23,7 @@ import { HttpError, idParam, POINT, requireRole, validate } from '../middleware.
 import { emit, emitRole } from '../realtime.js';
 import { inr, notifyUser, rideChanged } from '../notify.js';
 import { roadRoute } from '../routing.js';
+import { takeAttempt } from './auth.js';
 import {
   ACTIVE_STATUSES, ARRIVED_MAX_KM, CANCELLABLE, DEVIATION_M, distanceKm, distanceToPathM, DRIVER_BUSY_STATUSES, fareFor,
   GPS_LOST_MS, insideServiceArea, makeOtp, MAX_OTP_ATTEMPTS, MIN_KM, MONITORED_STATUSES, NEXT_STATUS, otpMatches,
@@ -90,7 +92,7 @@ async function changeRide(filter, update) {
   const ride = await Ride.findOneAndUpdate(filter, { ...update, ...flags }, { new: true });
   if (!ride) return null;
   if (ride.status === 'completed') await settleFare(ride);
-  rideChanged(ride._id);
+  rideChanged(ride._id, ride.status);
   return ride;
 }
 
@@ -155,9 +157,20 @@ async function checkArrival(ride) {
 
 router.get('/tiers', (req, res) => res.json(TIERS));
 
+const faresFor = (km) => TIERS.map((t) => ({ ...t, fare: fareFor(t.id, km) }));
+
+// Fare check for visitors who have not signed up yet. Each one asks the free road router, so it is limited per visitor
+// and, because a caller can fake its address, for everyone together. Signed-in passengers use /rides/estimate instead.
+router.post('/fares', async (req, res) => {
+  takeAttempt(`fares|${req.ip}`, 20, 'fare checks');
+  takeAttempt('fares', 300, 'fare checks');
+  const { km, durationMin } = await readTrip(req.body);
+  res.json({ km, durationMin, fares: faresFor(km) });
+});
+
 router.post('/rides/estimate', passenger, async (req, res) => {
   const trip = await readTrip(req.body);
-  res.json({ km: trip.km, durationMin: trip.durationMin, route: trip.route, fares: TIERS.map((t) => ({ ...t, fare: fareFor(t.id, trip.km) })) });
+  res.json({ km: trip.km, durationMin: trip.durationMin, route: trip.route, fares: faresFor(trip.km) });
 });
 
 router.post('/rides', passenger, async (req, res) => {
@@ -166,13 +179,13 @@ router.post('/rides', passenger, async (req, res) => {
   // router was down for the estimate), she must see the new price before paying it.
   const { tier, fare: quoted } = validate(req.body, { tier: { required: true, oneOf: TIER_IDS }, fare: { required: true, type: 'integer' } });
   const fare = fareFor(tier, trip.km);
-  if (quoted !== fare) throw new HttpError(409, `The fare for this trip is now ${inr(fare)} (you were shown ${inr(quoted)}). Search again to see the new price.`);
+  if (quoted !== fare) throw new HttpError(409, `The fare for this trip is now ${inr(fare)} (you were shown ${inr(quoted)}). Please check the new price and book again.`);
   const user = await User.findById(req.auth.id);
   if (user.walletBalance < fare) throw new HttpError(402, `Wallet balance is ${inr(user.walletBalance)}. Top up at least ${inr(fare - user.walletBalance)} to book this ride.`);
 
   const ride = await Ride.create({ ...trip, tier, user: req.auth.id, fare, otp: makeOtp() })
     .catch(busy('You already have an active ride'));
-  rideChanged(ride._id);
+  rideChanged(ride._id, ride.status);
   res.status(201).json(await findRide({ _id: ride._id }, 'passenger'));
 });
 
@@ -231,11 +244,11 @@ router.post('/rides/:id/start', driver, async (req, res) => {
   ).select('+otp +otpAttempts');
   if (!ride) {
     const waiting = await Ride.exists({ _id: id, driver: req.auth.id, status: 'driver_assigned' });
-    throw waiting ? new HttpError(423, 'Too many wrong OTPs. The passenger must cancel and rebook.') : new HttpError(409, 'This ride is not waiting for an OTP');
+    throw waiting ? new HttpError(423, 'Too many wrong codes. The passenger must cancel and book again.') : new HttpError(409, 'This ride is not waiting for a code');
   }
   if (!otpMatches(ride.otp, otp)) {
     const left = MAX_OTP_ATTEMPTS - ride.otpAttempts;
-    throw new HttpError(400, left > 0 ? `OTP does not match. ${left} attempt${left === 1 ? '' : 's'} left.` : 'OTP does not match. No attempts left.');
+    throw new HttpError(400, left > 0 ? `That code does not match. Ask her to read it again. ${left} attempt${left === 1 ? '' : 's'} left.` : 'That code does not match. No attempts left.');
   }
   if (!(await changeRide({ _id: id, status: 'driver_assigned' }, { status: 'otp_verified', startTime: new Date() }))) {
     throw new HttpError(409, 'This ride is not waiting for an OTP');
@@ -317,7 +330,7 @@ router.post('/rides/:id/messages', eitherBlockedOk, async (req, res) => {
 
 router.get('/admin/rides', admin, async (req, res) => {
   res.json(await Ride.find({ status: { $in: ACTIVE_STATUSES } }).select('-route')
-    .populate([{ path: 'driver', select: 'name vehicleModel vehiclePlate location' }, { path: 'user', select: 'name' }])
+    .populate([{ path: 'driver', select: 'name phone vehicleModel vehiclePlate rating location' }, { path: 'user', select: 'name phone' }])
     .sort({ createdAt: -1 }).limit(200));
 });
 

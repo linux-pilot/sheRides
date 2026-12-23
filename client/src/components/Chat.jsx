@@ -1,71 +1,66 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Card, Empty, Icon, PageHead } from './ui.jsx';
+import { Avatar, Empty, firstName, Icon, Message, Screen, Two } from './ui.jsx';
 import { request, ROLE_HOME, useAction, useApi, useLive } from '../api.js';
 
+const QUICK = {
+  passenger: ["I'm at the main gate", 'Coming in 2 minutes', 'Please call me'],
+  driver: ["I'm outside", 'Reaching in 5 minutes', 'Please call me'],
+};
+
+// ponytail: demo only. Upgrade path is Twilio number proxying.
+export const CallButton = ({ name }) => (
+  <button type="button" className="icon-btn" aria-label={`Call ${name}, numbers hidden`}
+    onClick={() => alert('This would call through a SheRides number, so neither of you sees the other\'s. (Demo: no phone provider is connected.)')}><Icon name="phone" /></button>
+);
+
 // Masked chat with the other person on the current trip. Phone numbers are never exchanged.
-// ponytail: "Masked call" is a demo button; upgrade path is Twilio number proxying.
 export function Messages({ role }) {
   const active = useApi('/rides/active', { on: ['ride:update'] });
   const ride = active.data?.driver ? active.data : null;
   const log = useApi(ride ? `/rides/${ride._id}/messages` : null);
   const [text, setText] = useState('');
-  const [error, setError] = useState('');
-  const end = useRef(null);
-  const { run: once, busy: sending } = useAction();
+  const box = useRef(null);
+  const { run, busy, msg } = useAction();
 
-  useLive(({ type, data }) => {
-    if (type === 'chat:message' && ride && data.ride === ride._id) {
-      log.setData((list) => (list?.some((m) => m._id === data._id) ? list : [...(list || []), data]));
-    }
-  });
-  useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [log.data?.length]);
+  const append = (m) => log.setData((list) => (list?.some((x) => x._id === m._id) ? list : [...(list || []), m]));
+  useLive(({ type, data }) => { if (type === 'chat:message' && ride && data.ride === ride._id) append(data); });
+  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [log.data?.length]);
 
-  const send = (e) => {
-    e.preventDefault();
-    const message = text.trim();
-    if (!message) return;
-    once(async () => {
-      setError('');
-      try {
-        const msg = await request(`/rides/${ride._id}/messages`, { method: 'POST', body: { message } });
-        log.setData((list) => (list?.some((m) => m._id === msg._id) ? list : [...(list || []), msg]));
-        setText('');
-      } catch (err) {
-        setError(err.message);
-      }
-    });
+  const send = async (message) => {
+    if (!message) return false;
+    return run(async () => append(await request(`/rides/${ride._id}/messages`, { method: 'POST', body: { message } })));
   };
+  const submit = async (e) => { e.preventDefault(); if (await send(text.trim())) setText(''); };
 
-  const other = role === 'passenger' ? ride && `${ride.driver.name} · ${ride.driver.vehiclePlate}` : ride?.user?.name;
+  if (!ride) {
+    return (
+      <Screen back={ROLE_HOME[role]} title="Messages">
+        <Empty loading={active.loading && !active.data} error={active.error}>You can write to each other once a driver has accepted the ride.</Empty>
+      </Screen>
+    );
+  }
+  const other = role === 'passenger' ? ride.driver : ride.user;
   return (
-    <>
-      <PageHead title="Messages" sub="Masked chat: your number is never shared" />
-      {!ride ? (
-        <Card>
-          <Empty loading={active.loading && !active.data} error={active.error}>Chat opens when a driver is assigned to your ride.</Empty>
-          <Link className="btn btn-primary" style={{ marginTop: '1rem' }} to={ROLE_HOME[role]}>{role === 'passenger' ? 'Book a ride' : 'Find requests'}</Link>
-        </Card>
-      ) : (
-        <Card title={other} action={<button className="btn btn-ghost btn-sm" onClick={() => alert('Masked calling connects you through a SheRides number. (Demo — not wired to a phone provider.)')}><Icon name="phone" size={16} /> Masked call</button>}>
-          <div className="chat">
-            <div className="chat-log" aria-live="polite">
-              {!log.data?.length && <p className="muted small" style={{ textAlign: 'center' }}>{log.loading ? 'Loading…' : 'No messages yet. Say hello!'}</p>}
-              {log.data?.map((m) => (
-                <div key={m._id} className={`bubble ${m.sender === role ? 'me' : 'them'}`}>
-                  {m.message}<time>{new Date(m.sentAt).toTimeString().slice(0, 5)}</time>
-                </div>
-              ))}
-              <div ref={end} />
-            </div>
-            {error && <div className="error" role="alert">{error}</div>}
-            <form className="row" onSubmit={send}>
-              <input aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder="Type a message…" maxLength={500} />
-              <button className="btn btn-primary" aria-label="Send" disabled={sending || !text.trim()}><Icon name="send" /></button>
-            </form>
+    <Screen back={ROLE_HOME[role]} fill>
+      <div className="row">
+        <Avatar name={other.name} />
+        <Two title={other.name}>Neither of you sees the other's number</Two>
+        <CallButton name={firstName(other)} />
+      </div>
+      <div className="chat-log" ref={box} aria-live="polite">
+        {!log.data?.length && <Empty loading={log.loading} error={log.error}>No messages yet.</Empty>}
+        {log.data?.map((m) => (
+          <div key={m._id} className={`bubble ${m.sender === role ? 'me' : ''}`}>
+            {m.message}<time>{new Date(m.sentAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</time>
           </div>
-        </Card>
-      )}
-    </>
+        ))}
+      </div>
+      <Message msg={msg} />
+      <div className="chips">{QUICK[role].map((q) => <button key={q} type="button" className="chip" disabled={busy} onClick={() => send(q)}>{q}</button>)}</div>
+      <form className="search" onSubmit={submit}>
+        <input aria-label="Message" value={text} onChange={(e) => setText(e.target.value)} placeholder={`Write to ${firstName(other)}`} maxLength={500} />
+        <button className="btn btn-go" aria-label="Send" disabled={busy || !text.trim()}><Icon name="send" /></button>
+      </form>
+    </Screen>
   );
 }

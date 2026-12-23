@@ -188,6 +188,6 @@ docker compose -f docker-compose.qa.yml down -v   # remove it afterwards
 
 ## Demo-scale stand-ins (`ponytail:` comments in code)
 
-Mock wallet top-up (→ Razorpay), mock police call and masked calling (→ Twilio), public OSRM demo server
+Mock wallet top-up (→ Razorpay), mock masked calling (→ Twilio), SOS offers a call to 112 but is not connected to the police, public OSRM demo server
 (→ self-hosted OSRM), JWT in localStorage and WebSocket URL (→ httpOnly cookie), one fixed service area
 (→ admin-editable zones). Dev-mode containers only (→ multi-stage production build + nginx).

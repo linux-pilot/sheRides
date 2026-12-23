@@ -123,12 +123,12 @@ await M.SosAlert.create({ ride: lastRide._id, user: ananya._id, driver: priya._i
 await M.Complaint.create({ ride: lastRide._id, raisedBy: 'passenger', description: 'Driver took a slightly longer route than shown.', status: 'open' });
 await M.Notification.create([
   { user: ananya._id, message: '₹1,000 added to your wallet.', isRead: true },
-  { user: ananya._id, message: 'Trip completed. Rate your driver in Ride history.' },
+  { user: ananya._id, message: 'Trip completed. Rate your driver in Trips.' },
 ]);
 const [asha] = await M.SupportTeam.find({ email: 'asha@sherides.test' });
 await M.SupportTicket.create([
   { user: ananya._id, subject: 'Refund for cancelled ride', category: 'Payment', message: 'I was charged for a ride I cancelled.', status: 'open', assignedTo: asha._id },
-  { driver: priya._id, subject: 'Insurance doc upload', category: 'KYC', message: 'How do I upload my insurance renewal?', status: 'in_progress', response: 'Use Profile & KYC → Insurance.' },
+  { driver: priya._id, subject: 'Insurance doc upload', category: 'KYC', message: 'How do I upload my insurance renewal?', status: 'in_progress', response: 'Open You, then Your documents, and choose Insurance.' },
   { user: sneha._id, subject: 'Lost item — umbrella', category: 'Lost & found', message: 'Left a blue umbrella in my last ride.', status: 'open' },
   { user: ananya._id, subject: 'Wallet top-up delay', category: 'Payment', message: 'Top-up took a minute to show.', status: 'resolved', response: 'Resolved — balance updated.' },
 ]);

@@ -15,8 +15,8 @@ export const CANCELLABLE = { passenger: ['requested', 'driver_assigned'], driver
 
 // ponytail: no surge pricing.
 export const TIERS = [
-  { id: 'lite', name: 'SheRides Lite', desc: 'Hatchback · 4 seats', base: 40, perKm: 12 },
-  { id: 'prime', name: 'SheRides Prime', desc: 'Sedan · extra legroom', base: 60, perKm: 16 },
+  { id: 'lite', name: 'SheRides Lite', desc: 'Hatchback, 4 seats', base: 40, perKm: 12 },
+  { id: 'prime', name: 'SheRides Prime', desc: 'Sedan, extra legroom', base: 60, perKm: 16 },
 ];
 export const TIER_IDS = TIERS.map((t) => t.id);
 

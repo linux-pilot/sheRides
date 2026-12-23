@@ -12,9 +12,9 @@ export const driverLine = (d) => `Driver: ${d.name} · ${d.vehicleModel} · ${d.
 export const mailContacts = (user, subject, text) => sendMail(user.emergencyContacts.map((c) => c.email), subject, text);
 
 // In-app notification for a passenger + live push of the new item. `alert: true` marks it urgent for the live toast.
-export async function notifyUser(userId, message, { alert = false } = {}) {
+export async function notifyUser(userId, message, { alert = false, trip } = {}) {
   const n = await Notification.create({ user: userId, message });
-  emit('passenger', userId, 'notification', { ...n.toObject(), alert });
+  emit('passenger', userId, 'notification', { ...n.toObject(), alert, trip }); // trip: the new ride status, which the Ride screen already shows
 }
 
 const PAYMENT_TEXT = {
@@ -24,11 +24,11 @@ const PAYMENT_TEXT = {
 };
 const PASSENGER_TEXT = {
   requested: () => 'Ride booked. Looking for a verified woman driver near you.',
-  driver_assigned: (r) => `${r.driver.name} accepted your ride — ${r.driver.vehicleModel}, ${r.driver.vehiclePlate}. Share your OTP only inside the car.`,
+  driver_assigned: (r) => `${r.driver.name} accepted your ride — ${r.driver.vehicleModel}, ${r.driver.vehiclePlate}. Match the plate, get in, then tell her your code.`,
   otp_verified: () => 'Safety OTP verified. Your ride has started.',
   en_route: () => 'You are on the way.',
   arrived: (r) => `You have arrived at ${r.drop.address}.`,
-  completed: (r, payment) => `Trip completed. ${inr(r.fare)} ${PAYMENT_TEXT[payment?.status || 'missing']}. Rate your driver in Ride history.`,
+  completed: (r, payment) => `Trip completed. ${inr(r.fare)} ${PAYMENT_TEXT[payment?.status || 'missing']}. Rate your driver in Trips.`,
   cancelled: (r) => ({
     driver: 'Ride cancelled by the driver. Please book again.',
     admin: `Ride cancelled by the SheRides control room${r.cancel.reason ? ` (${r.cancel.reason})` : ''}. Please book again if you still need a ride.`,
@@ -58,13 +58,16 @@ function shareText(r) {
   ].filter((l) => l !== '').join('\n');
 }
 
-// Tells everyone concerned about a ride's new status. Fire-and-forget: never throws to the caller.
-export async function rideChanged(rideId) {
+// Tells everyone concerned that a ride moved to `status`. Fire-and-forget: never throws to the caller. The status is
+// passed in because the driver's one "Finish trip" tap makes two changes in a row: by the time the first is read back
+// here the ride may already say `completed`, and the receipt and contact emails would go out twice.
+export async function rideChanged(rideId, status) {
   try {
     const r = await Ride.findById(rideId)
       .populate({ path: 'driver', select: 'name vehicleModel vehiclePlate location' })
       .populate({ path: 'user', select: 'name email emergencyContacts preferences' });
     if (!r) return;
+    r.status = status;
     const event = { id: String(r._id), status: r.status };
 
     emit('passenger', r.user._id, 'ride:update', event);
@@ -74,7 +77,7 @@ export async function rideChanged(rideId) {
 
     const payment = r.status === 'completed' ? await Payment.findOne({ ride: r._id, method: 'wallet' }).lean() : null;
     const text = PASSENGER_TEXT[r.status](r, payment);
-    await notifyUser(r.user._id, text);
+    await notifyUser(r.user._id, text, { trip: r.status });
 
     const { emailUpdates, shareTrips } = r.user.preferences;
     if (emailUpdates && EMAIL_SUBJECT[r.status]) await sendMail(r.user.email, `SheRides: ${EMAIL_SUBJECT[r.status](r)}`, text);

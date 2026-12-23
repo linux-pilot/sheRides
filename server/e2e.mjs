@@ -207,7 +207,7 @@ async function section1() {
     ['POST', `/rides/${id}/start`, [D]], ['POST', `/rides/${id}/status`, [D]], ['POST', `/rides/${id}/cancel`, [P, D]],
     ['POST', `/rides/${id}/rate`, [P, D]], ['GET', `/rides/${id}/messages`, [P, D]], ['POST', `/rides/${id}/messages`, [P, D]],
     ['POST', '/sos', [P, D]], ['GET', '/sos/active', [P, D]], ['POST', `/sos/${id}/resolve`, [P, D, A]],
-    ['POST', '/tickets', [P, D]], ['GET', '/tickets', [P, D, S]], ['PUT', `/tickets/${id}`, [S]], ['GET', '/support/team', [S]],
+    ['POST', '/tickets', [P, D]], ['GET', '/tickets', [P, D, S]], ['PUT', `/tickets/${id}`, [S]], ['GET', `/tickets/${id}/person`, [S]], ['GET', '/support/team', [S]],
     ['POST', '/complaints', [P, D]],
   ];
   // Allowed roles only probed on reads (writes with side effects are covered elsewhere).
@@ -294,6 +294,17 @@ async function section2() {
   check('estimate with drop outside fence → 400 naming the destination', r.status === 400 && /^Destination is outside/.test(r.body.error), r.body);
   r = await api('POST', '/rides/estimate', { token: p.token, body: { pickup: NADIAD, drop: NAV } });
   check('estimate with pickup outside fence → 400 naming the pickup', r.status === 400 && /^Pickup is outside/.test(r.body.error), r.body);
+
+  // Home page fare check: no account needed, same price and rules as the estimate, limited per visitor
+  const visitor = { 'X-Forwarded-For': `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
+  r = await api('POST', '/fares', { headers: visitor, body: { pickup: NAV, drop: VAS } });
+  check('public fare check → same fares as the estimate, no route', r.status === 200 && r.body.fares.length === 2 && !r.body.route
+    && r.body.fares[0].fare === (await api('POST', '/rides/estimate', { token: p.token, body: { pickup: NAV, drop: VAS } })).body.fares[0].fare, r.body);
+  is('public fare check outside the fence → 400', await api('POST', '/fares', { headers: visitor, body: { pickup: NAV, drop: NADIAD } }), 400);
+  is('public fare check without places → 400', await api('POST', '/fares', { headers: visitor, body: {} }), 400);
+  for (let i = 0; i < 17; i++) await api('POST', '/fares', { headers: visitor, body: {} });
+  r = await api('POST', '/fares', { headers: visitor, body: { pickup: NAV, drop: VAS } });
+  check('21st fare check from one visitor → 429', r.status === 429 && /fare checks/.test(r.body.error), r.body);
 
   // Booking rules
   r = await book(p);
@@ -688,6 +699,16 @@ async function section3() {
   check('receipt email to passenger', (await mailsWhen(P.email, /Trip completed/)).length === 1);
   check('contacts told trip completed', (await mailsWhen(kin[0], /trip update/, 3)).length === 3, (await mailsTo(kin[0], /trip update/)).length);
   check('deviation flag cleared after completion', (await api('GET', '/rides', { token: P.token })).body[0].deviated === false);
+  // The site's single "Finish trip" tap sends arrived and completed back to back: each state is announced once.
+  await sleep(500);
+  const told = (await api('GET', '/notifications', { token: P.token })).body.map((n) => n.message);
+  const times = (text) => told.filter((m) => m.startsWith(text)).length;
+  check('each trip state announced exactly once', ['Safety OTP verified', 'You are on the way', 'You have arrived', 'Trip completed'].every((x) => times(x) === 1), told);
+  check('one receipt only', (await mailsTo(P.email, /Trip completed/)).length === 1);
+  r = await api('POST', '/complaints', { token: P.token, body: { ride: ride._id, description: 'Took a long way' } });
+  check('control room told of a new complaint', !!(await ws.A.waitFor('complaint:new', (d) => d.id === r.body._id)));
+  await api('PUT', `/admin/complaints/${r.body._id}`, { token: await admin(), body: { status: 'resolved', resolutionNotes: 'Road was closed' } });
+  check('passenger told how her complaint ended', !!(await ws.P.waitFor('notification', (d) => /complaint about the trip to .* is closed\. Road was closed/.test(d.message))));
 
   const rep = (await api('GET', `/admin/reports/data?driverId=${D.id}`, { token: await admin() })).body;
   check('report still shows the deviation after the trip', rep.summary?.deviations === 1 && rep.rides?.[0]?.deviated === true, rep.summary);
@@ -1007,6 +1028,8 @@ async function section5() {
   const mine = (await api('GET', '/tickets', { token: p.token })).body;
   check('passenger never sees other passengers\' tickets', !mine.some((x) => x._id === t._id));
   const sup = await login('support', 'asha@sherides.test');
+  r = await api('GET', `/tickets/${t._id}/person`, { token: sup });
+  check('support sees the wallet and last trips of who wrote, no phone', r.status === 200 && r.body.wallet != null && Array.isArray(r.body.rides) && !JSON.stringify(r.body).includes('+91'), r.body);
   r = await api('PUT', `/tickets/${t._id}`, { token: sup, body: { response: 'Driver has it', status: 'in_progress' } });
   check('support reply → in_progress', r.status === 200 && r.body.status === 'in_progress' && r.body.response === 'Driver has it', r.body);
   check('owner gets ticket:update live', !!(await wsQ.waitFor('ticket:update', (x) => x.id === t._id && x.status === 'in_progress')));

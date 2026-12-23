@@ -160,6 +160,20 @@ export function useApi(path, { on = [] } = {}) {
   return { ...state, reload, setData };
 }
 
+// Address → coordinates with OpenStreetMap's free Nominatim service (light use only, no key). The typed address is sent
+// to OSM; nothing else about the user is. Places near Ahmedabad come first, so "CG Road" is not one in another city.
+export async function geocode(query) {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&accept-language=en&viewbox=72.2,23.4,72.95,22.65&q=${encodeURIComponent(query)}`;
+  let hits;
+  try {
+    hits = await fetch(url).then((r) => r.json());
+  } catch {
+    throw new Error('Address lookup is unavailable right now. Try again.');
+  }
+  if (!hits?.length) throw new Error(`We couldn't find "${query}". Try adding the area or city.`);
+  return { address: query, lat: Number(hits[0].lat), lng: Number(hits[0].lon) };
+}
+
 // One async action at a time, with a busy flag and an { error, ok } message. A double click or double Enter is
 // ignored instead of submitting twice (a `disabled` flag alone is too late: both clicks can land before React
 // re-renders). run(fn, okText) resolves to fn's result (true if it returned nothing), or false if it threw or
